@@ -1,4 +1,4 @@
-# BigXPT Collaboration Keys 0.7.3 — integration test (unsigned)
+# BigXPT Collaboration Keys 0.7.4 — integration test (unsigned)
 
 Based on the working C# 0.7 source. No Rust migration in this version.
 
@@ -12,7 +12,7 @@ For a conventional per-user installer, install Inno Setup 6/7 first and run inst
 
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Installer
 
-Output: dist\BigXPT-Setup-0.7.3.exe. Same installer AppId, saved selection, icon, startup toggle, compact picker and 800 ms hold threshold as v0.7. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
+Output: dist\BigXPT-Setup-0.7.4.exe. Same installer AppId, saved selection, icon, startup toggle, compact picker and 800 ms hold threshold as v0.7. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
 
 ## Changes
 - Calendar: checks visible browser windows for a Google Calendar title; restores/activates matching window instead of launching again. Five-second launch guard covers startup delay. This is a title heuristic, not full browser tab discovery; a hidden tab, different title or slow launch may defeat it. Physical Calendar key toggles: opens when closed, restores or activates a background window, and requests normal close (WM_CLOSE) when a matching foreground Chromium PWA window has an app-specific _crx_ AppUserModelID. If that identity is unavailable or the window is an ordinary browser, it minimises instead of closing unrelated tabs. The tray Open Google Calendar command remains open/activate only. No process termination, extra timer or background monitoring.
@@ -38,3 +38,9 @@ Windows compilation and runtime have not been tested for 0.7.3. Accessible contr
 - Exit old BigXPT, build and run the test. Set WhatsApp (Chrome web app) in the picker. With a consenting caller, test incoming answer, incoming decline, outgoing/active hang-up, idle launch and a minimized/background PWA. Test physical shortcuts and Alt+F15 / Ctrl+Alt+F14. Use tray > Status / key counts to check registration and delivery.
 - If an action fails, keep the relevant test call open, right-click tray > WhatsApp controls diagnostic, and share the non-private output. The report gives selection mode, whether an app identity was extracted, title-candidate count, verified window count, and allowlisted accessible control labels/patterns. Zero verified windows indicates identity mismatch or a separate popup; a verified window with no matching button indicates missing or different UI Automation exposure.
 - Chrome 138+ enables native Windows UI Automation by default, but WhatsApp may expose different labels or no invokable button. This is an uncompiled, untested Windows integration candidate; a request to invoke is not proof of call state change. Existing UI Automation calls have no hard timeout. No claim of runtime success.
+
+## v0.7.4 — missing Chrome identity fallback
+- If the saved Chrome WhatsApp choice has no recognised app ID, check visible Chrome title candidates for one top-level UI Automation Document exposing the exact HTTPS web.whatsapp.com origin (default port, no userinfo). Title alone is never sufficient. Other browser apps, ambiguous documents/windows, and unverified origins are rejected. A regular Chrome window showing the verified WhatsApp document may be eligible; the fallback cannot distinguish Chrome profiles. Close other WhatsApp tabs/windows during tests. Existing app-ID path is unchanged.
+- In fallback mode only exact enabled, visible, invokable call buttons within the verified document are considered. Recheck origin and ancestry immediately before invocation. No blind keystrokes or coordinate clicks. Avoid launching duplicate apps if a title candidate already exists.
+- Diagnostic adds verification mode, top-level document count, exposed URL count and verified origin count for each candidate. No raw URLs, titles or chat contents are printed.
+- Windows runtime and compilation remain untested. Chrome may not expose document URLs or call controls, particularly on separate popups or minimized windows. If verification fails, run diagnostic with WhatsApp visible and a consenting test call active. Existing UI Automation calls have no hard timeout.

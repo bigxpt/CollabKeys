@@ -15,8 +15,8 @@ using System.Text;
 [assembly: AssemblyProduct("BigXPT Collaboration Keys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.3.0")]
-[assembly: AssemblyFileVersion("0.7.3.0")]
+[assembly: AssemblyVersion("0.7.4.0")]
+[assembly: AssemblyFileVersion("0.7.4.0")]
 
 namespace BigXPT {
     internal static class Program {
@@ -121,9 +121,9 @@ namespace BigXPT {
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "BigXPT Collaboration Keys v0.7.3";
+            tray.Text = "BigXPT Collaboration Keys v0.7.4";
             menu = new ContextMenuStrip();
-            menu.Items.Add("BigXPT Collaboration Keys v0.7.3").Enabled = false;
+            menu.Items.Add("BigXPT Collaboration Keys v0.7.4").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -165,7 +165,7 @@ namespace BigXPT {
             tray.ShowBalloonTip(3000, "BigXPT - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "BigXPT Collaboration Keys v0.7.3\n\n";
+            string text = "BigXPT Collaboration Keys v0.7.4\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
             text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms.";
             // On-demand diagnostic snapshot, not a background performance monitor.
@@ -347,16 +347,69 @@ namespace BigXPT {
                 return m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) : null;
             } catch(Exception) {return null;} finally {ReleaseCom(link);ReleaseCom(shell);}
         }
+        private static bool IsChromeWhatsAppTitleCandidate(IntPtr h) {
+            return IsWindowVisible(h) && NameIs(WindowProcess(h),"chrome") &&
+                WindowTitle(h).IndexOf("WhatsApp",StringComparison.OrdinalIgnoreCase)>=0;
+        }
+        private static bool IsWhatsAppOrigin(string value) {
+            Uri uri;
+            return Uri.TryCreate(value,UriKind.Absolute,out uri) &&
+                String.Equals(uri.Scheme,Uri.UriSchemeHttps,StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(uri.Host,"web.whatsapp.com",StringComparison.OrdinalIgnoreCase) &&
+                uri.IsDefaultPort && String.IsNullOrEmpty(uri.UserInfo);
+        }
+        private static bool IsTopLevelDocument(UIA.AutomationElement element, UIA.AutomationElement root) {
+            UIA.AutomationElement parent=UIA.TreeWalker.RawViewWalker.GetParent(element);
+            for(int i=0;i<100 && parent!=null;i++) {
+                if(parent.Equals(root)) return true;
+                if(parent.Current.ControlType==UIA.ControlType.Document) return false;
+                parent=UIA.TreeWalker.RawViewWalker.GetParent(parent);
+            }
+            return false;
+        }
+        private static UIA.AutomationElement ChromeWhatsAppDocument(IntPtr h, out string status) {
+            status="Not a Chrome WhatsApp title candidate";
+            if(!IsChromeWhatsAppTitleCandidate(h)) return null;
+            try {
+                UIA.AutomationElement root=UIA.AutomationElement.FromHandle(h);
+                UIA.Condition condition=new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Document);
+                UIA.AutomationElement match=null;
+                int top=0, exposed=0, verified=0;
+                foreach(UIA.AutomationElement doc in root.FindAll(UIA.TreeScope.Descendants,condition)) {
+                    // Never trust an embedded WhatsApp iframe or an inactive tab.
+                    if(!IsTopLevelDocument(doc,root) || (doc.Current.IsOffscreen && !IsIconic(h))) continue;
+                    top++;
+                    object value=doc.GetCurrentPropertyValue(UIA.ValuePattern.ValueProperty,true);
+                    string url=value as string;
+                    if(String.IsNullOrEmpty(url)) continue;
+                    exposed++;
+                    if(!IsWhatsAppOrigin(url)) continue;
+                    verified++; match=doc;
+                }
+                // Refuse ambiguous document layouts; no actual URL is printed or saved.
+                status="top-level documents="+top+", URL exposed="+exposed+", WhatsApp HTTPS origin="+verified;
+                return top==1 && verified==1 ? match : null;
+            } catch(Exception e) {status="Document inspection: "+e.GetType().Name; return null;}
+        }
+        private static bool HasChromeSelectedIdentity(AppChoice app,string shortcutToken) {
+            return app!=null && ((app.Kind=="shell" && ChromeAppToken(app.Target)!=null) || shortcutToken!=null);
+        }
         private static List<IntPtr> ChromeWhatsAppWindows(AppChoice app, string shortcutToken) {
             List<IntPtr> result=new List<IntPtr>();
             string shellId=app.Kind=="shell" && ChromeAppToken(app.Target)!=null ? app.Target : null;
-            if(shellId==null && shortcutToken==null) return result;
+            bool originFallback=!HasChromeSelectedIdentity(app,shortcutToken);
             EnumWindows(delegate(IntPtr h,IntPtr unused) {
                 if(!IsWindowVisible(h) || !NameIs(WindowProcess(h),"chrome")) return true;
-                string id=WindowAppUserModelId(h);
-                // Never target an ordinary browser window by its title alone.
-                if(shellId!=null ? String.Equals(id,shellId,StringComparison.OrdinalIgnoreCase) :
-                    String.Equals(ChromeAppToken(id),shortcutToken,StringComparison.OrdinalIgnoreCase)) result.Add(h);
+                if(originFallback) {
+                    if(IsChromeWhatsAppTitleCandidate(h)) {
+                        string status;
+                        if(ChromeWhatsAppDocument(h,out status)!=null) result.Add(h);
+                    }
+                } else {
+                    string id=WindowAppUserModelId(h);
+                    if(shellId!=null ? String.Equals(id,shellId,StringComparison.OrdinalIgnoreCase) :
+                        String.Equals(ChromeAppToken(id),shortcutToken,StringComparison.OrdinalIgnoreCase)) result.Add(h);
+                }
                 return true;
             },IntPtr.Zero);
             return result;
@@ -364,10 +417,23 @@ namespace BigXPT {
         private static int ChromeWhatsAppTitleCandidates() {
             int count=0;
             EnumWindows(delegate(IntPtr h,IntPtr unused) {
-                if(IsWindowVisible(h) && NameIs(WindowProcess(h),"chrome") && WindowTitle(h).IndexOf("WhatsApp",StringComparison.OrdinalIgnoreCase)>=0) count++;
+                if(IsChromeWhatsAppTitleCandidate(h)) count++;
                 return true;
             },IntPtr.Zero);
             return count;
+        }
+        private static string DescribeChromeOriginCandidates() {
+            StringBuilder b=new StringBuilder();
+            int count=0;
+            EnumWindows(delegate(IntPtr h,IntPtr unused) {
+                if(IsChromeWhatsAppTitleCandidate(h)) {
+                    string status;
+                    ChromeWhatsAppDocument(h,out status);
+                    b.AppendLine("Chrome candidate "+(++count)+": "+status);
+                }
+                return true;
+            },IntPtr.Zero);
+            return b.ToString();
         }
         private static List<IntPtr> WhatsAppWindows() {
             List<IntPtr> result=new List<IntPtr>();
@@ -388,14 +454,16 @@ namespace BigXPT {
             public UIA.AutomationElement Element; public IntPtr Window; public string Name;
             public ControlMatch(UIA.AutomationElement element,IntPtr window,string name) { Element=element; Window=window; Name=name; }
         }
-        private static List<ControlMatch> FindControls(List<IntPtr> windows, string[] names, bool web = false) {
+        private static List<ControlMatch> FindControls(List<IntPtr> windows, string[] names, bool web = false, bool originOnly = false) {
             List<ControlMatch> result=new List<ControlMatch>();
             List<UIA.Condition> conditions=new List<UIA.Condition>();
             foreach(string n in names) conditions.Add(new UIA.PropertyCondition(UIA.AutomationElement.NameProperty,n,UIA.PropertyConditionFlags.IgnoreCase));
             UIA.Condition match=conditions.Count==1?conditions[0]:new UIA.OrCondition(conditions.ToArray());
             foreach(IntPtr h in windows) {
                 try {
-                    UIA.AutomationElement root=UIA.AutomationElement.FromHandle(h);
+                    string documentStatus;
+                    UIA.AutomationElement root=originOnly?ChromeWhatsAppDocument(h,out documentStatus):UIA.AutomationElement.FromHandle(h);
+                    if(root==null) continue;
                     foreach(UIA.AutomationElement e in root.FindAll(UIA.TreeScope.Descendants,match)) {
                         if(!e.Current.IsEnabled || e.Current.IsOffscreen) continue;
                         UIA.ControlType type=e.Current.ControlType;
@@ -412,10 +480,23 @@ namespace BigXPT {
             }
             return result;
         }
-        private static string InvokeOnlyUnique(List<ControlMatch> matches, bool web = false) {
+        private static string InvokeOnlyUnique(List<ControlMatch> matches, bool web = false, bool originOnly = false) {
             if(matches.Count==0) return null;
             if(matches.Count!=1) return "Multiple matching controls; no action taken.";
             ControlMatch m=matches[0]; object pattern;
+            if(originOnly) {
+                string status;
+                UIA.AutomationElement doc=ChromeWhatsAppDocument(m.Window,out status);
+                if(doc==null) return "WhatsApp origin no longer verified; no action taken.";
+                UIA.AutomationElement parent=UIA.TreeWalker.RawViewWalker.GetParent(m.Element);
+                bool inside=false;
+                for(int i=0;i<100 && parent!=null;i++) {
+                    if(parent.Equals(doc)) {inside=true; break;}
+                    if(parent.Current.ControlType==UIA.ControlType.Document) break;
+                    parent=UIA.TreeWalker.RawViewWalker.GetParent(parent);
+                }
+                if(!inside) return "Web control no longer belongs to the verified WhatsApp document.";
+            }
             if(web && (!m.Element.Current.IsEnabled || m.Element.Current.IsOffscreen || m.Element.Current.ControlType!=UIA.ControlType.Button || !NameIs(m.Element.Current.Name,m.Name))) return "Web control changed; no action taken.";
             if(m.Element.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern)) ((UIA.InvokePattern)pattern).Invoke();
             else if(web) return "Web control no longer supports invocation.";
@@ -438,11 +519,11 @@ namespace BigXPT {
         }
         private static readonly string[] WebAnswerLabels = {"Answer call","Accept call","Answer voice call","Answer video call","Accept voice call","Accept video call","Answer audio call","Accept audio call"};
         private static readonly string[] WebEndLabels = {"End call","Hang up","Hang up call","End voice call","End video call","End audio call","Decline call","Reject call","Decline voice call","Decline video call","Decline audio call","Reject voice call","Reject video call","Reject audio call","Cancel call"};
-        private static string TryChromeCall(List<IntPtr> windows, bool answer) {
+        private static string TryChromeCall(List<IntPtr> windows, bool answer, bool originOnly) {
             // A shortcut with no profile-specific shell identity can match several profiles.
             // Require one window until the actual PWA/popup behavior is validated.
             if(windows.Count>1) return "Multiple matching Chrome WhatsApp windows; no action taken. Close extra app windows and retry.";
-            return InvokeOnlyUnique(FindControls(windows,answer?WebAnswerLabels:WebEndLabels,true),true);
+            return InvokeOnlyUnique(FindControls(windows,answer?WebAnswerLabels:WebEndLabels,true,originOnly),true,originOnly);
         }
         private static string DescribeWhatsApp(List<IntPtr> windows) {
             StringBuilder b=new StringBuilder("WhatsApp diagnostic (no chats or contact names intentionally collected)\r\nWindows found: "+windows.Count+"\r\n");
@@ -471,6 +552,7 @@ namespace BigXPT {
             AppChoice app=selected;
             bool web=IsWhatsAppChromeSelected();
             string shortcutToken=web?ChromeShortcutAppToken(app):null;
+            bool originOnly=web && !HasChromeSelectedIdentity(app,shortcutToken);
             bool mayLaunch=(DateTime.UtcNow-whatsappLaunch).TotalSeconds>=5;
             if(action=="answer" && mayLaunch) whatsappLaunch=DateTime.UtcNow;
             Thread worker=new Thread(delegate() {
@@ -478,24 +560,24 @@ namespace BigXPT {
                 try {
                     List<IntPtr> windows=web?ChromeWhatsAppWindows(app,shortcutToken):WhatsAppWindows();
                     if(action=="diagnostic") {
-                        result=(web?"Mode: Chrome WhatsApp web app\r\nSelected app identity available: "+(ChromeAppToken(app.Target)!=null || shortcutToken!=null)+"\r\nChrome windows with WhatsApp in title (not trusted for actions): "+ChromeWhatsAppTitleCandidates()+"\r\n":"Mode: native WhatsApp\r\n")+DescribeWhatsApp(windows);
+                        result=(web?"Mode: Chrome WhatsApp web app\r\nSelected app identity available: "+HasChromeSelectedIdentity(app,shortcutToken)+"\r\nVerification mode: "+(originOnly?"WhatsApp HTTPS document origin (not profile-specific)":"Selected app ID")+"\r\nChrome windows with WhatsApp in title (title alone not trusted): "+ChromeWhatsAppTitleCandidates()+"\r\n"+DescribeChromeOriginCandidates():"Mode: native WhatsApp\r\n")+DescribeWhatsApp(windows);
                     }
                     else if(web && (action=="answer" || action=="end")) {
                         bool answer=action=="answer";
-                        result=TryChromeCall(windows,answer);
-                        if(result==null && windows.Count==0 && answer && mayLaunch && app!=null) {
+                        result=TryChromeCall(windows,answer,originOnly);
+                        if(result==null && windows.Count==0 && answer && mayLaunch && app!=null && (!originOnly || ChromeWhatsAppTitleCandidates()==0)) {
                             LaunchChoice(app);
                             for(int i=0;i<10 && windows.Count==0;i++) { Thread.Sleep(400); windows=ChromeWhatsAppWindows(app,shortcutToken); }
-                            result=TryChromeCall(windows,true);
+                            result=TryChromeCall(windows,true,originOnly);
                         }
                         if(result==null && windows.Count==1) {
                             // Restore only the verified app; retry when its controls become visible.
                             Activate(windows[0]);
                             Thread.Sleep(250);
                             windows=ChromeWhatsAppWindows(app,shortcutToken);
-                            result=TryChromeCall(windows,answer);
+                            result=TryChromeCall(windows,answer,originOnly);
                         }
-                        if(result==null) result=windows.Count==0?"Chrome WhatsApp window not verified. Use WhatsApp controls diagnostic.":
+                        if(result==null) result=windows.Count==0?"Chrome WhatsApp window not verified. Use WhatsApp controls diagnostic; check document origin.":
                             (answer?"WhatsApp opened or activated; no recognised incoming call button. Use the diagnostic during a call.":"No recognised end or decline button. Use the diagnostic during a call.");
                     }
                     else if(action=="answer") {
