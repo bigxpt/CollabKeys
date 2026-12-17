@@ -2,7 +2,7 @@
 [Setup]
 AppId=BigXPT.CollaborationKeys
 AppName=BigXPT Collaboration Keys
-AppVersion=0.7.7
+AppVersion=0.7.8
 AppPublisher=BigXPT
 DefaultDirName={localappdata}\Programs\BigXPT Collaboration Keys
 DefaultGroupName=BigXPT Collaboration Keys
@@ -11,7 +11,7 @@ PrivilegesRequired=lowest
 AppMutex=Local\BigXPT.CollaborationKeys
 MinVersion=10.0
 OutputDir=dist
-OutputBaseFilename=BigXPT-Setup-0.7.7
+OutputBaseFilename=BigXPT-Setup-0.7.8
 SetupIconFile=BigXPT.ico
 UninstallDisplayIcon={app}\BigXPT-Collaboration-Keys.exe
 WizardStyle=modern
@@ -20,7 +20,7 @@ SolidCompression=yes
 Uninstallable=yes
 CloseApplications=no
 RestartApplications=no
-VersionInfoVersion=0.7.7.0
+VersionInfoVersion=0.7.8.0
 VersionInfoCompany=BigXPT
 VersionInfoDescription=BigXPT Collaboration Keys Setup
 
@@ -44,5 +44,6 @@ Filename: "{app}\BigXPT-Collaboration-Keys.exe"; Description: "Launch BigXPT Col
 [UninstallDelete]
 ; Remove our saved preference on uninstall, not on upgrade.
 Type: files; Name: "{localappdata}\BigXPT\CollaborationKeys\calling-app.txt"
+Type: files; Name: "{localappdata}\BigXPT\CollaborationKeys\screen-key.txt"
 Type: dirifempty; Name: "{localappdata}\BigXPT\CollaborationKeys"
 Type: dirifempty; Name: "{localappdata}\BigXPT"
