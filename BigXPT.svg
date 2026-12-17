@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<title>Collaboration key — speech bubble on a keyboard keycap</title>
+<rect x="12" y="12" width="232" height="232" rx="54" fill="#122439"/>
+<rect x="36" y="36" width="184" height="184" rx="39" fill="none" stroke="#81AABF" stroke-width="10"/>
+<path d="M88 77h80a25 25 0 0 1 25 25v42a25 25 0 0 1-25 25h-50l-30 24v-24a25 25 0 0 1-25-25v-42a25 25 0 0 1 25-25Z" fill="#E9FAFC"/>
+<circle cx="103" cy="123" r="8" fill="#122439"/>
+<circle cx="128" cy="123" r="8" fill="#122439"/>
+<circle cx="153" cy="123" r="8" fill="#122439"/>
+<circle cx="206" cy="50" r="16" fill="#122439"/>
+<circle cx="206" cy="50" r="11" fill="#5EE8BD"/>
+</svg>

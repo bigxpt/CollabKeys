@@ -1,0 +1,24 @@
+# Generated build outputs and local IDE settings
+/dist/
+/target/
+/bin/
+/obj/
+/.vs/
+/.idea/
+/.vscode/
+*.user
+*.suo
+*.pdb
+*.exe
+*.log
+*.tmp
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+calling-app.txt
+screen-key.txt
+Thumbs.db
+Desktop.ini

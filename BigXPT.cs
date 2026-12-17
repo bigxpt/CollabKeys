@@ -1,0 +1,697 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Reflection;
+using Microsoft.Win32;
+using System.Windows.Forms;
+using UIA = System.Windows.Automation;
+using System.Text;
+
+[assembly: AssemblyTitle("BigXPT Collaboration Keys")]
+[assembly: AssemblyProduct("BigXPT Collaboration Keys")]
+[assembly: AssemblyCompany("BigXPT")]
+[assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
+[assembly: AssemblyVersion("0.7.2.0")]
+[assembly: AssemblyFileVersion("0.7.2.0")]
+
+namespace BigXPT {
+    internal static class Program {
+        [STAThread]
+        private static void Main() {
+            bool first;
+            using (Mutex instance = new Mutex(true, @"Local\BigXPT.CollaborationKeys", out first)) {
+                if (!first) {
+                    MessageBox.Show("BigXPT is already running. Check the notification area (system tray).", "BigXPT Collaboration Keys");
+                    return;
+                }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (KeyContext context = new KeyContext()) Application.Run(context);
+            }
+        }
+    }
+
+    internal sealed class HotkeyWindow : NativeWindow, IDisposable {
+        private const int WM_HOTKEY = 0x0312;
+        private const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_NOREPEAT = 0x4000;
+        [DllImport("user32.dll", SetLastError=true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+        [DllImport("user32.dll", SetLastError=true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool UnregisterHotKey(IntPtr window, int id);
+        private readonly List<int> active = new List<int>();
+        private readonly Action<int> onKey;
+        internal readonly string[] Status = new string[4];
+        internal int RegisteredCount { get { return active.Count; } }
+        internal HotkeyWindow(Action<int> action) {
+            onKey = action;
+            CreateParams cp = new CreateParams();
+            cp.Caption = "BigXPT Collaboration Keys Hotkey Window";
+            cp.Parent = new IntPtr(-3); // HWND_MESSAGE, invisible message-only window
+            CreateHandle(cp);
+            Register(1, MOD_CONTROL | MOD_ALT, 0x7C, "Calendar: Ctrl+Alt+F13");
+            Register(2, MOD_CONTROL | MOD_ALT, 0x85, "Screen: Ctrl+Alt+F22");
+            Register(3, MOD_ALT, 0x7E, "Answer: Alt+F15");
+            Register(4, MOD_CONTROL | MOD_ALT, 0x7D, "End: Ctrl+Alt+F14");
+        }
+        private void Register(int id, uint modifiers, uint key, string name) {
+            bool ok = RegisterHotKey(Handle, id, modifiers | MOD_NOREPEAT, key);
+            int error = ok ? 0 : Marshal.GetLastWin32Error();
+            if (ok) active.Add(id);
+            Status[id-1] = name + (ok ? " - registered" : " - FAILED (Win32 " + error + ")");
+        }
+        protected override void WndProc(ref Message message) {
+            if (message.Msg == WM_HOTKEY) {
+                int id = message.WParam.ToInt32();
+                if (active.Contains(id)) onKey(id);
+                return;
+            }
+            base.WndProc(ref message);
+        }
+        public void Dispose() {
+            if (Handle != IntPtr.Zero) {
+                foreach (int id in active) UnregisterHotKey(Handle, id);
+                active.Clear();
+                DestroyHandle();
+            }
+        }
+    }
+
+    internal sealed class KeyContext : ApplicationContext {
+        private readonly NotifyIcon tray;
+        private readonly ContextMenuStrip menu;
+        private readonly Icon brandIcon;
+        private readonly ToolStripMenuItem startupItem;
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string StartupName = "BigXPT Collaboration Keys";
+        private readonly HotkeyWindow hotkeys;
+        private readonly int[] counts = new int[4];
+        private string last = "No physical key pressed yet.";
+        private bool cleaned;
+        private bool choosing;
+        private readonly System.Windows.Forms.Timer holdTimer = new System.Windows.Forms.Timer();
+        private readonly Stopwatch holdClock = new Stopwatch();
+        private const int HoldMs = 800;
+        private long lastHoldMs;
+        private AppChoice selected;
+        private DateTime calendarLaunch = DateTime.MinValue;
+        private DateTime whatsappLaunch = DateTime.MinValue;
+        private bool automationBusy;
+        private readonly Control dispatcher = new Control();
+        private static readonly string ConfigPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BigXPT", "CollaborationKeys", "calling-app.txt");
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        private sealed class AppChoice {
+            public string Name, Kind, Target;
+            private string source;
+            public string Source { get { return source ?? (source = DescribeSource(Kind, Target)); } }
+            public AppChoice(string name, string kind, string target) { Name=name; Kind=kind; Target=target; }
+            public override string ToString() { return Name; }
+        }
+        private const string CalendarUrl = "https://calendar.google.com/calendar/";
+        internal KeyContext() {
+            selected = LoadChoice();
+            IntPtr dispatchHandle = dispatcher.Handle;
+            holdTimer.Interval = 50; // Only runs during an active call-key hold; no idle polling.
+            holdTimer.Tick += delegate { CheckHold(); };
+            tray = new NotifyIcon();
+            brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
+            tray.Icon = brandIcon;
+            tray.Text = "BigXPT Collaboration Keys v0.7.2";
+            menu = new ContextMenuStrip();
+            menu.Items.Add("BigXPT Collaboration Keys v0.7.2").Enabled = false;
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
+            menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
+            startupItem = new ToolStripMenuItem("Start with Windows");
+            startupItem.Click += delegate { ToggleStartup(); };
+            menu.Items.Add(startupItem);
+            menu.Opening += delegate { startupItem.Checked = StartupEnabled(); };
+            startupItem.Checked = StartupEnabled();
+            menu.Items.Add("Open Google Calendar", null, delegate { RunAction(1, false); });
+            menu.Items.Add("Meeting screen sharing", null, delegate { RunAction(2, false); });
+            menu.Items.Add("WhatsApp controls diagnostic", null, delegate { StartWhatsAppAction("diagnostic"); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Exit", null, delegate { ExitThread(); });
+            tray.ContextMenuStrip = menu;
+            tray.DoubleClick += delegate { ShowStatus(); };
+            hotkeys = new HotkeyWindow(delegate(int id) { RunAction(id, true); });
+            tray.Visible = true;
+            // Quiet startup: no balloon or foreground window when all shortcuts register.
+            if (hotkeys.RegisteredCount != 4) ShowStatus();
+        }
+        private static bool StartupEnabled() {
+            try { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey)) {
+                if (key == null) return false;
+                return String.Equals(Convert.ToString(key.GetValue(StartupName)), "\"" + Application.ExecutablePath + "\"", StringComparison.OrdinalIgnoreCase);
+            } } catch (Exception) { return false; }
+        }
+        private void ToggleStartup() {
+            try {
+                bool enable = !StartupEnabled();
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKey)) {
+                    if (enable) key.SetValue(StartupName, "\"" + Application.ExecutablePath + "\"", RegistryValueKind.String);
+                    else key.DeleteValue(StartupName, false);
+                }
+                startupItem.Checked = StartupEnabled();
+                Notify("Startup", enable ? "Startup entry created. Windows Startup apps settings may override it." : "Startup disabled.");
+            } catch (Exception e) { Notify("Startup failed", e.Message); }
+        }
+        private void Notify(string title, string text) {
+            tray.ShowBalloonTip(3000, "BigXPT - " + title, text, ToolTipIcon.Info);
+        }
+        private void ShowStatus() {
+            string text = "BigXPT Collaboration Keys v0.7.2\n\n";
+            for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
+            text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name) + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms.";
+            // On-demand diagnostic snapshot, not a background performance monitor.
+            using (Process self = Process.GetCurrentProcess()) {
+                text += String.Format("\n\nWorking set: {0:F1} MiB | Private bytes: {1:F1} MiB\nTotal CPU time: {2:F3} seconds (cumulative, not idle CPU %).", self.WorkingSet64 / 1048576.0, self.PrivateMemorySize64 / 1048576.0, self.TotalProcessorTime.TotalSeconds);
+            }
+            MessageBox.Show(text, "BigXPT status", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        private void RunAction(int id, bool fromHotkey) {
+            if (fromHotkey) counts[id-1]++;
+            try {
+                switch (id) {
+                    case 1: last = OpenCalendar(fromHotkey); break;
+                    case 2:
+                        if (IsWhatsAppSelected()) StartWhatsAppAction("share");
+                        else { last = "Screen sharing is not yet supported for the assigned app."; Notify("Screen sharing", last); }
+                        break;
+                    case 3:
+                        BeginCallPress();
+                        break;
+                    case 4:
+                        if (IsWhatsAppSelected()) StartWhatsAppAction("end");
+                        else { last = "End call is not yet supported for the assigned app."; Notify("End call", last); }
+                        break;
+                }
+            } catch (Exception e) {
+                last = "Action failed: " + e.Message;
+                Notify("Action failed", last);
+            }
+        }
+        private static AppChoice LoadChoice() {
+            try {
+                string[] lines = File.ReadAllLines(ConfigPath);
+                if (lines.Length == 3 && (lines[1] == "shell" || lines[1] == "file") && lines[2].Length > 0) return new AppChoice(lines[0], lines[1], lines[2]);
+            } catch (Exception) { }
+            return null;
+        }
+        private void SaveChoice(AppChoice choice) {
+            Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath));
+            File.WriteAllLines(ConfigPath, new string[] {choice.Name.Replace("\r", " ").Replace("\n", " "), choice.Kind, choice.Target});
+            selected = choice;
+            last = "Calling application set to " + choice.Name;
+        }
+        private void BeginCallPress() {
+            if (choosing || holdTimer.Enabled) return;
+            holdClock.Restart();
+            if ((GetAsyncKeyState(0x7E) & 0x8000) == 0) {
+                // Some firmware sends a complete shortcut pulse before WM_HOTKEY is handled.
+                lastHoldMs = 0; holdClock.Stop(); ShortCallPress(); return;
+            }
+            holdTimer.Start();
+        }
+        private void CheckHold() {
+            bool down = (GetAsyncKeyState(0x7E) & 0x8000) != 0;
+            long elapsed = holdClock.ElapsedMilliseconds;
+            if (!down || elapsed >= HoldMs) {
+                holdTimer.Stop(); holdClock.Stop(); lastHoldMs = elapsed;
+                if (down && elapsed >= HoldMs) ChooseApp(); else ShortCallPress();
+            }
+        }
+        private void ShortCallPress() {
+            if (selected == null) { ChooseApp(); return; }
+            if (IsWhatsAppSelected()) { StartWhatsAppAction("answer"); return; }
+            try {
+                if (selected.Kind == "file") {
+                    if (!File.Exists(selected.Target)) throw new FileNotFoundException("Saved shortcut or executable no longer exists.");
+                    Launch(selected.Target);
+                } else {
+                    ProcessStartInfo info = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "\"shell:AppsFolder\\" + selected.Target + "\"");
+                    info.UseShellExecute = true;
+                    using (Process process = Process.Start(info)) { }
+                }
+                last = "Requested launch of " + selected.Name + ".";
+            } catch (Exception e) {
+                last = "Launch failed: " + e.Message;
+                Notify("Launch failed", last); ChooseApp();
+            }
+        }
+        private bool IsWhatsAppSelected() {
+            return selected != null && selected.Name.IndexOf("WhatsApp", StringComparison.OrdinalIgnoreCase) >= 0 && selected.Source.IndexOf("web app",StringComparison.OrdinalIgnoreCase)<0;
+        }
+        private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowProc callback, IntPtr parameter);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        private static string WindowTitle(IntPtr h) { StringBuilder b=new StringBuilder(512); GetWindowText(h,b,b.Capacity); return b.ToString(); }
+        private static string WindowProcess(IntPtr h) {
+            uint pid; GetWindowThreadProcessId(h,out pid);
+            try { using(Process p=Process.GetProcessById((int)pid)) return p.ProcessName; } catch(Exception) { return ""; }
+        }
+        private static bool Activate(IntPtr h) {
+            if (IsIconic(h)) ShowWindowAsync(h,9);
+            return SetForegroundWindow(h) || GetForegroundWindow()==h;
+        }
+        private static bool IsCalendarWindow(IntPtr h) {
+            if (h == IntPtr.Zero || !IsWindowVisible(h)) return false;
+            string t = WindowTitle(h);
+            if (!t.StartsWith("Google Calendar", StringComparison.OrdinalIgnoreCase) &&
+                t.IndexOf(" - Google Calendar", StringComparison.OrdinalIgnoreCase) < 0) return false;
+            string p = WindowProcess(h);
+            return NameIs(p, "chrome", "msedge", "firefox");
+        }
+        private static IntPtr FindCalendarWindow() {
+            // Prefer the actual foreground match so a second keypress closes that window.
+            IntPtr foreground = GetForegroundWindow();
+            if (IsCalendarWindow(foreground)) return foreground;
+            IntPtr result=IntPtr.Zero;
+            EnumWindows(delegate(IntPtr h, IntPtr unused) {
+                if (IsCalendarWindow(h)) { result=h; return false; }
+                return true;
+            },IntPtr.Zero);
+            return result;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CalendarPropertyKey { public Guid FormatId; public uint PropertyId; }
+        // Native PROPVARIANT: 16 bytes on x86, 24 bytes on x64.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CalendarPropVariant {
+            public ushort Type, Reserved1, Reserved2, Reserved3;
+            public IntPtr Value, Extra;
+        }
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface ICalendarPropertyStore {
+            [PreserveSig] int GetCount(out uint count);
+            [PreserveSig] int GetAt(uint index, out CalendarPropertyKey key);
+            [PreserveSig] int GetValue(ref CalendarPropertyKey key, out CalendarPropVariant value);
+            [PreserveSig] int SetValue(ref CalendarPropertyKey key, ref CalendarPropVariant value);
+            [PreserveSig] int Commit();
+        }
+        [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr window, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out ICalendarPropertyStore store);
+        [DllImport("ole32.dll")] private static extern int PropVariantClear(ref CalendarPropVariant value);
+        [DllImport("user32.dll", SetLastError=true)] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        private static bool IsDedicatedCalendarApp(IntPtr h) {
+            // A normal browser window can contain unrelated tabs. Only close a
+            // recognised Chromium app window; otherwise use the minimise fallback.
+            if (!NameIs(WindowProcess(h), "chrome", "msedge")) return false;
+            ICalendarPropertyStore store = null;
+            CalendarPropVariant value = new CalendarPropVariant();
+            try {
+                Guid iid = typeof(ICalendarPropertyStore).GUID;
+                if (SHGetPropertyStoreForWindow(h, ref iid, out store) < 0 || store == null) return false;
+                CalendarPropertyKey key = new CalendarPropertyKey { FormatId = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), PropertyId = 5 };
+                if (store.GetValue(ref key, out value) < 0 || value.Type != 31 || value.Value == IntPtr.Zero) return false;
+                string appId = Marshal.PtrToStringUni(value.Value);
+                return appId != null && System.Text.RegularExpressions.Regex.IsMatch(appId, @"(?:^|\.)_crx_[a-p]{32}(?:\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            } catch (Exception) { return false; }
+            finally {
+                PropVariantClear(ref value);
+                if (store != null) Marshal.ReleaseComObject(store);
+            }
+        }
+        private static List<IntPtr> WhatsAppWindows() {
+            List<IntPtr> result=new List<IntPtr>();
+            EnumWindows(delegate(IntPtr h,IntPtr unused) {
+                if(!IsWindowVisible(h)) return true;
+                string p=WindowProcess(h), t=WindowTitle(h);
+                if(p.Equals("WhatsApp",StringComparison.OrdinalIgnoreCase)||p.Equals("WhatsApp.Root",StringComparison.OrdinalIgnoreCase)||p.Equals("WhatsAppBeta",StringComparison.OrdinalIgnoreCase)||
+                   (p.Equals("ApplicationFrameHost",StringComparison.OrdinalIgnoreCase)&& (t.Equals("WhatsApp",StringComparison.OrdinalIgnoreCase)||t.Equals("WhatsApp Beta",StringComparison.OrdinalIgnoreCase)))) result.Add(h);
+                return true;
+            },IntPtr.Zero);
+            return result;
+        }
+        private static bool NameIs(string value, params string[] names) {
+            foreach(string n in names) if(String.Equals(value.Trim(),n,StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+        private sealed class ControlMatch {
+            public UIA.AutomationElement Element; public IntPtr Window; public string Name;
+            public ControlMatch(UIA.AutomationElement element,IntPtr window,string name) { Element=element; Window=window; Name=name; }
+        }
+        private static List<ControlMatch> FindControls(List<IntPtr> windows, string[] names) {
+            List<ControlMatch> result=new List<ControlMatch>();
+            List<UIA.Condition> conditions=new List<UIA.Condition>();
+            foreach(string n in names) conditions.Add(new UIA.PropertyCondition(UIA.AutomationElement.NameProperty,n,UIA.PropertyConditionFlags.IgnoreCase));
+            UIA.Condition match=conditions.Count==1?conditions[0]:new UIA.OrCondition(conditions.ToArray());
+            foreach(IntPtr h in windows) {
+                try {
+                    UIA.AutomationElement root=UIA.AutomationElement.FromHandle(h);
+                    foreach(UIA.AutomationElement e in root.FindAll(UIA.TreeScope.Descendants,match)) {
+                        if(!e.Current.IsEnabled || e.Current.IsOffscreen) continue;
+                        UIA.ControlType type=e.Current.ControlType;
+                        if(type!=UIA.ControlType.Button && type!=UIA.ControlType.TabItem && type!=UIA.ControlType.MenuItem && type!=UIA.ControlType.ListItem && type!=UIA.ControlType.Hyperlink) continue;
+                        object pattern;
+                        if(e.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern)||e.TryGetCurrentPattern(UIA.SelectionItemPattern.Pattern,out pattern)||e.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out pattern)) result.Add(new ControlMatch(e,h,e.Current.Name));
+                    }
+                } catch(UIA.ElementNotAvailableException) {} catch(InvalidOperationException) {} catch(COMException) {}
+            }
+            return result;
+        }
+        private static string InvokeOnlyUnique(List<ControlMatch> matches) {
+            if(matches.Count==0) return null;
+            if(matches.Count!=1) return "Multiple matching controls; no action taken.";
+            ControlMatch m=matches[0]; object pattern;
+            if(m.Element.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern)) ((UIA.InvokePattern)pattern).Invoke();
+            else if(m.Element.TryGetCurrentPattern(UIA.SelectionItemPattern.Pattern,out pattern)) ((UIA.SelectionItemPattern)pattern).Select();
+            else if(m.Element.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out pattern)) ((UIA.TogglePattern)pattern).Toggle();
+            else return "Control no longer supports invocation.";
+            return "Requested WhatsApp control: "+m.Name+". Verify in WhatsApp.";
+        }
+        private static string InvokeIncomingPair(List<IntPtr> windows, bool answer) {
+            List<ControlMatch> matches=new List<ControlMatch>();
+            foreach(IntPtr h in windows) {
+                List<IntPtr> one=new List<IntPtr>(); one.Add(h);
+                List<ControlMatch> accepts=FindControls(one,new string[]{"Accept","Answer"});
+                List<ControlMatch> declines=FindControls(one,new string[]{"Decline","Reject"});
+                // Generic labels are only considered in a dedicated call window, and only as a pair.
+                string title=WindowTitle(h);
+                if(title.IndexOf("call",StringComparison.OrdinalIgnoreCase)>=0 && accepts.Count==1 && declines.Count==1) matches.Add(answer?accepts[0]:declines[0]);
+            }
+            return InvokeOnlyUnique(matches);
+        }
+        private static string DescribeWhatsApp(List<IntPtr> windows) {
+            StringBuilder b=new StringBuilder("WhatsApp diagnostic (no chats or contact names intentionally collected)\r\nWindows found: "+windows.Count+"\r\n");
+            foreach(IntPtr h in windows) {
+                b.AppendLine("Process: "+WindowProcess(h));
+                try {
+                    UIA.AutomationElement root=UIA.AutomationElement.FromHandle(h);
+                    UIA.Condition c=new UIA.OrCondition(new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Button),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.TabItem),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.MenuItem),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.ListItem));
+                    foreach(UIA.AutomationElement e in root.FindAll(UIA.TreeScope.Descendants,c)) {
+                        string n=e.Current.Name??"";
+                        // Output only short, common control-like labels; avoid arbitrary chat names.
+                        if(n.Length>60 || !NameIs(n,"Calls","Call","Answer","Accept","Decline","Reject","End call","Hang up","Answer call","Accept call","Decline call","Reject call","Share screen","Screen share","Screen sharing","Stop sharing","Stop sharing screen","Start screen sharing","Stop screen sharing","Turn on camera","Turn off camera","Camera","Video","Voice call","Video call","Accept voice call","Accept video call","Answer voice call","Answer video call","Decline voice call","Decline video call","End voice call","End video call")) continue;
+                        object q; b.AppendLine(n+" | "+e.Current.ControlType.ProgrammaticName+" | enabled="+e.Current.IsEnabled+" | offscreen="+e.Current.IsOffscreen+" | invoke="+e.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out q));
+                    }
+                } catch(Exception e) { b.AppendLine("Inspection: "+e.GetType().Name); }
+            }
+            return b.ToString();
+        }
+        private static void LaunchChoice(AppChoice app) {
+            if(app.Kind=="file") { if(!File.Exists(app.Target)) throw new FileNotFoundException("Saved application not found."); Launch(app.Target); }
+            else { ProcessStartInfo i=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\"shell:AppsFolder\\"+app.Target+"\""); i.UseShellExecute=true; using(Process p=Process.Start(i)) {} }
+        }
+        private void StartWhatsAppAction(string action) {
+            if(automationBusy) return;
+            automationBusy=true;
+            AppChoice app=selected;
+            bool mayLaunch=(DateTime.UtcNow-whatsappLaunch).TotalSeconds>=5;
+            if(action=="answer" && mayLaunch) whatsappLaunch=DateTime.UtcNow;
+            Thread worker=new Thread(delegate() {
+                string result;
+                try {
+                    List<IntPtr> windows=WhatsAppWindows();
+                    if(action=="diagnostic") result=DescribeWhatsApp(windows);
+                    else if(action=="answer") {
+                        result=InvokeOnlyUnique(FindControls(windows,new string[]{"Answer call","Accept call","Answer voice call","Answer video call","Accept voice call","Accept video call"}));
+                        if(result==null) result=InvokeIncomingPair(windows,true);
+                        if(result==null) {
+                            if(windows.Count==0 && mayLaunch && app!=null) {
+                                LaunchChoice(app);
+                                // Bounded startup wait only on explicit key press.
+                                for(int i=0;i<10 && windows.Count==0;i++) { Thread.Sleep(400); windows=WhatsAppWindows(); }
+                            }
+                            if(windows.Count>0) {
+                                Activate(windows[0]);
+                                result=InvokeOnlyUnique(FindControls(windows,new string[]{"Calls"}));
+                                if(result==null) result="WhatsApp opened; Calls control not exposed. Use the diagnostic.";
+                            } else result="WhatsApp launch requested or window not recognised; press again when ready.";
+                        }
+                    } else if(action=="end") {
+                        result=InvokeOnlyUnique(FindControls(windows,new string[]{"End call","Hang up","End voice call","End video call","Decline call","Reject call","Decline voice call","Decline video call"}));
+                        if(result==null) result=InvokeIncomingPair(windows,false);
+                        if(result==null) result="No recognised active or incoming call control. No action taken.";
+                    } else {
+                        result=InvokeOnlyUnique(FindControls(windows,new string[]{"Stop sharing","Stop sharing screen","Stop screen sharing"}));
+                        if(result==null) result=InvokeOnlyUnique(FindControls(windows,new string[]{"Share screen","Screen share","Start screen sharing"}));
+                        if(result==null) result="No recognised screen-sharing control. No action taken.";
+                    }
+                } catch(Exception e) { result="WhatsApp automation failed: "+e.Message; }
+                try { dispatcher.BeginInvoke((Action)delegate {
+                    automationBusy=false; last=result;
+                    if(action=="diagnostic") { try { Clipboard.SetText(result); } catch(Exception) {} MessageBox.Show(result+"\r\n\r\nDiagnostic copied if clipboard was available.","BigXPT WhatsApp diagnostic"); }
+                    else if(!result.StartsWith("Requested WhatsApp control:",StringComparison.Ordinal)) Notify("WhatsApp",result);
+                }); } catch(InvalidOperationException) {}
+            });
+            worker.IsBackground=true; worker.SetApartmentState(ApartmentState.MTA); worker.Start();
+        }
+        private static bool IsCallingApp(string name) {
+            string[] tokens = {"whatsapp", "teams", "zoom", "phone link", "mobile devices", "telegram", "google meet", "webex", "skype", "discord", "signal", "slack", "viber", "ringcentral", "jitsi", "messenger", "imo", "facetime", "linphone", "zoiper", "3cx"};
+            string lower = name.ToLowerInvariant();
+            if (lower.Trim() == "meet") return true;
+            foreach (string token in tokens) if (lower.Contains(token)) return true;
+            return false;
+        }
+        private static List<AppChoice> DiscoverApps() {
+            List<AppChoice> result = new List<AppChoice>();
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            object shell = null, folder = null, items = null;
+            try {
+                Type t = Type.GetTypeFromProgID("Shell.Application");
+                if (t != null) {
+                    shell = Activator.CreateInstance(t);
+                    folder = shell.GetType().InvokeMember("NameSpace", BindingFlags.InvokeMethod, null, shell, new object[]{"shell:AppsFolder"});
+                    if (folder != null) {
+                        items = folder.GetType().InvokeMember("Items", BindingFlags.InvokeMethod, null, folder, null);
+                        int count = Convert.ToInt32(items.GetType().InvokeMember("Count", BindingFlags.GetProperty, null, items, null));
+                        for (int i=0; i<count; i++) {
+                            object item = null;
+                            try {
+                                item = items.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, items, new object[]{i});
+                                string name = Convert.ToString(item.GetType().InvokeMember("Name", BindingFlags.GetProperty, null, item, null));
+                                string target = Convert.ToString(item.GetType().InvokeMember("Path", BindingFlags.GetProperty, null, item, null));
+                                if (IsCallingApp(name) && !String.IsNullOrEmpty(target) ) { AppChoice choice = new AppChoice(name, File.Exists(target) ? "file" : "shell", target); if (names.Add(name + "|" + choice.Source)) result.Add(choice); }
+                            } catch (Exception) { } finally { ReleaseCom(item); }
+                        }
+                    }
+                }
+            } catch (Exception) { } finally { ReleaseCom(items); ReleaseCom(folder); ReleaseCom(shell); }
+            foreach (Environment.SpecialFolder root in new Environment.SpecialFolder[]{Environment.SpecialFolder.Programs,Environment.SpecialFolder.CommonPrograms}) {
+                string folderPath = Environment.GetFolderPath(root);
+                if (!Directory.Exists(folderPath)) continue;
+                try {
+                    foreach (string path in Directory.EnumerateFiles(folderPath, "*.lnk", SearchOption.AllDirectories)) {
+                        string name = Path.GetFileNameWithoutExtension(path);
+                        if (IsCallingApp(name)) { AppChoice choice = new AppChoice(name,"file",path); if (names.Add(name + "|" + choice.Source)) result.Add(choice); }
+                    }
+                } catch (Exception) { }
+            }
+            result.Sort(delegate(AppChoice a, AppChoice b) { return StringComparer.CurrentCultureIgnoreCase.Compare(a.Name,b.Name); });
+            return result;
+        }
+        private static void ReleaseCom(object o) { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); }
+        private static string DescribeSource(string kind, string target) {
+            if (kind == "shell") {
+                if (target.IndexOf("MSEdge", StringComparison.OrdinalIgnoreCase)>=0) return "Edge web app";
+                if (target.IndexOf("Chrome", StringComparison.OrdinalIgnoreCase)>=0) return "Chrome web app";
+                if (target.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase)>=0) return "Browser web app";
+                return "Windows app";
+            }
+            if (String.Equals(Path.GetExtension(target), ".lnk", StringComparison.OrdinalIgnoreCase)) {
+                object shell=null, link=null;
+                try {
+                    Type t=Type.GetTypeFromProgID("WScript.Shell");
+                    if (t!=null) {
+                        shell=Activator.CreateInstance(t);
+                        link=shell.GetType().InvokeMember("CreateShortcut", BindingFlags.InvokeMethod,null,shell,new object[]{target});
+                        string exe=Convert.ToString(link.GetType().InvokeMember("TargetPath",BindingFlags.GetProperty,null,link,null));
+                        string args=Convert.ToString(link.GetType().InvokeMember("Arguments",BindingFlags.GetProperty,null,link,null));
+                        if (args.IndexOf("--app",StringComparison.OrdinalIgnoreCase)>=0) {
+                            string name=Path.GetFileName(exe).ToLowerInvariant();
+                            if(name.StartsWith("chrome")) return "Chrome web app";
+                            if(name.StartsWith("msedge")) return "Edge web app";
+                        }
+                    }
+                } catch(Exception) {} finally {ReleaseCom(link);ReleaseCom(shell);}
+            }
+            return "Desktop shortcut";
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ShellSize { public int cx,cy; public ShellSize(int w,int h){cx=w;cy=h;} }
+        [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItemImageFactory {
+            [PreserveSig] int GetImage(ShellSize size,uint flags,out IntPtr bitmap);
+        }
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode,PreserveSig=true)]
+        private static extern int SHCreateItemFromParsingName(string path,IntPtr bind,ref Guid iid,[MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
+        [DllImport("gdi32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool DeleteObject(IntPtr handle);
+        private static Bitmap AppArtwork(AppChoice choice) {
+            IShellItemImageFactory item=null; IntPtr hb=IntPtr.Zero;
+            try {
+                Guid iid=typeof(IShellItemImageFactory).GUID;
+                string path=choice.Kind=="shell" ? @"shell:AppsFolder\"+choice.Target : choice.Target;
+                int hr=SHCreateItemFromParsingName(path,IntPtr.Zero,ref iid,out item);
+                if (hr>=0 && item!=null && item.GetImage(new ShellSize(64,64),4,out hb)>=0 && hb!=IntPtr.Zero) {
+                    // Preserve the alpha channel of Shell's 32-bit DIB where available.
+                    using(Bitmap raw=Image.FromHbitmap(hb)) {
+                        Bitmap copy=new Bitmap(raw.Width,raw.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        using(Graphics g=Graphics.FromImage(copy)) g.DrawImageUnscaled(raw,0,0);
+                        return copy;
+                    }
+                }
+            } catch(Exception) {} finally {if(hb!=IntPtr.Zero)DeleteObject(hb);ReleaseCom(item);}
+            try {if(choice.Kind=="file") using(Icon icon=Icon.ExtractAssociatedIcon(choice.Target)) if(icon!=null) return icon.ToBitmap();} catch(Exception){}
+            return SystemIcons.Application.ToBitmap();
+        }
+        private static Color RGB(int r,int g,int b){return Color.FromArgb(r,g,b);}
+        private static Button MakeButton(string text, Color back, Color fore, int x,int y,int w,int h) {
+            Button b=new Button(); b.Text=text; b.FlatStyle=FlatStyle.Flat; b.FlatAppearance.BorderSize=0;
+            b.BackColor=back;b.ForeColor=fore;b.Cursor=Cursors.Hand;b.SetBounds(x,y,w,h);return b;
+        }
+        private static System.Drawing.Drawing2D.GraphicsPath RoundRect(Rectangle r,int radius) {
+            int d=radius*2; System.Drawing.Drawing2D.GraphicsPath p=new System.Drawing.Drawing2D.GraphicsPath();
+            p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;
+        }
+        private void ChooseApp() {
+            if (choosing) return;
+            choosing=true;
+            Dictionary<AppChoice,Bitmap> artwork=new Dictionary<AppChoice,Bitmap>();
+            try {
+                List<AppChoice> apps=DiscoverApps();
+                if(selected!=null && !apps.Exists(delegate(AppChoice a){return a.Target==selected.Target;})) apps.Add(selected);
+                Color bg=RGB(15,19,28), panel=RGB(24,31,44), muted=RGB(159,174,194), white=RGB(239,245,255), accent=RGB(99,163,255), selectedBg=RGB(30,52,82);
+                using(Form form=new Form())
+                using(Font headline=new Font("Segoe UI",16,FontStyle.Bold))
+                using(Font regular=new Font("Segoe UI",10))
+                using(Font small=new Font("Segoe UI",9))
+                using(Font nameFont=new Font("Segoe UI",11,FontStyle.Bold)) {
+                    form.Text="BigXPT | Calling application";form.StartPosition=FormStartPosition.CenterScreen;
+                    form.FormBorderStyle=FormBorderStyle.Sizable;form.MaximizeBox=true;form.MinimizeBox=false;form.Icon=brandIcon;
+                    form.AutoScaleMode=AutoScaleMode.Dpi;form.ClientSize=new Size(430,380);form.MinimumSize=new Size(360+form.Width-form.ClientSize.Width,320+form.Height-form.ClientSize.Height);form.BackColor=bg;form.ForeColor=white;form.Font=regular;
+                    Label brand=new Label();brand.Text="BIGXPT   /   COLLABORATION KEYS";brand.ForeColor=accent;brand.Font=small;brand.SetBounds(16,12,398,19);
+                    Label title=new Label();title.Text="Choose your calling app";title.Font=headline;title.SetBounds(13,33,401,35);
+                    Label sub=new Label();sub.Text="Choose an installed app, or browse for one.";sub.ForeColor=muted;sub.SetBounds(16,70,398,22);
+                    Label current=new Label();current.Text=selected==null?"CURRENT DEFAULT   /   Not assigned":"CURRENT DEFAULT   /   "+selected.Name;current.ForeColor=accent;current.Font=small;current.SetBounds(16,94,398,20);
+                    TextBox search=new TextBox();search.BackColor=panel;search.ForeColor=white;search.BorderStyle=BorderStyle.FixedSingle;search.SetBounds(16,119,398,24);search.AccessibleName="Search installed apps";
+                    Label searchLabel=new Label();searchLabel.Text="Search installed apps";searchLabel.ForeColor=muted;searchLabel.Font=small;searchLabel.SetBounds(16,145,398,18);
+                    ListBox list=new ListBox();list.BackColor=bg;list.ForeColor=white;list.BorderStyle=BorderStyle.None;list.DrawMode=DrawMode.OwnerDrawFixed;list.ItemHeight=56;list.IntegralHeight=false;list.SetBounds(16,166,398,142);list.AccessibleName="Installed calling applications";
+                    Label empty=new Label();empty.Text="No matching apps. Browse for an installed shortcut or executable.";empty.ForeColor=muted;empty.SetBounds(20,175,390,54);empty.Visible=false;
+                    Button browse=MakeButton("Browse...",panel,white,16,336,84,31);
+                    Button cancel=MakeButton("Cancel",panel,white,218,336,80,31);cancel.DialogResult=DialogResult.Cancel;
+                    Button save=MakeButton("Set default",accent,bg,308,336,106,31);
+                    Label footer=new Label();footer.Text="Hold the call key for 0.8 s to change your app.";footer.Font=small;footer.ForeColor=muted;footer.SetBounds(16,312,398,21);
+                    AnchorStyles across=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+                    foreach(Control c in new Control[]{brand,title,sub,current,search,searchLabel,empty}) c.Anchor=across;
+                    foreach(Label l in new Label[]{brand,title,sub,current,footer}) l.AutoEllipsis=true;
+                    list.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;
+                    footer.Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;
+                    browse.Anchor=AnchorStyles.Bottom|AnchorStyles.Left;
+                    cancel.Anchor=save.Anchor=AnchorStyles.Bottom|AnchorStyles.Right;
+                    list.Resize+=delegate{list.Invalidate();};
+                    Action refresh=delegate {
+                        string prior=list.SelectedItem==null?(selected==null?null:selected.Target):((AppChoice)list.SelectedItem).Target;
+                        list.BeginUpdate();list.Items.Clear();int match=-1;
+                        foreach(AppChoice app in apps) if((app.Name+" "+app.Source).IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0) {int index=list.Items.Add(app);if(app.Target==prior)match=index;}
+                        if(match>=0)list.SelectedIndex=match;list.EndUpdate();empty.Visible=list.Items.Count==0;save.Enabled=list.SelectedItem!=null;
+                    };
+                    list.DrawItem+=delegate(object sender,DrawItemEventArgs e) {
+                        if(e.Index<0)return; AppChoice a=(AppChoice)list.Items[e.Index];bool active=(e.State&DrawItemState.Selected)!=0;
+                        e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                        using(var background=new SolidBrush(bg))e.Graphics.FillRectangle(background,e.Bounds);Rectangle card=new Rectangle(e.Bounds.X+1,e.Bounds.Y+3,e.Bounds.Width-4,e.Bounds.Height-6);
+                        using(var path=RoundRect(card,10))using(var fill=new SolidBrush(active?selectedBg:panel))using(var pen=new Pen(active?accent:RGB(39,49,66))) {e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(pen,path);}
+                        Bitmap image;if(!artwork.TryGetValue(a,out image)){image=AppArtwork(a);artwork[a]=image;}
+                        e.Graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        e.Graphics.DrawImage(image,new Rectangle(card.X+10,card.Y+8,34,34));
+                        TextRenderer.DrawText(e.Graphics,a.Name,nameFont,new Rectangle(card.X+53,card.Y+3,Math.Max(1,card.Width-140),23),white,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
+                        TextRenderer.DrawText(e.Graphics,a.Source,small,new Rectangle(card.X+53,card.Y+26,Math.Max(1,card.Width-140),19),muted,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
+                        if(selected!=null && selected.Target==a.Target) TextRenderer.DrawText(e.Graphics,"DEFAULT",small,new Rectangle(card.Right-82,card.Y+12,70,24),accent,TextFormatFlags.Right|TextFormatFlags.VerticalCenter);
+                        else if(active) TextRenderer.DrawText(e.Graphics,"Selected",small,new Rectangle(card.Right-82,card.Y+12,70,24),accent,TextFormatFlags.Right|TextFormatFlags.VerticalCenter);
+                        if((e.State&DrawItemState.Focus)!=0)e.DrawFocusRectangle();
+                    };
+                    search.TextChanged+=delegate{refresh();};list.SelectedIndexChanged+=delegate{save.Enabled=list.SelectedItem!=null;};
+                    browse.Click+=delegate {
+                        using(OpenFileDialog pick=new OpenFileDialog()) {
+                            pick.Title="Choose a calling application";pick.Filter="Applications and shortcuts (*.exe;*.lnk)|*.exe;*.lnk";pick.CheckFileExists=true;pick.DereferenceLinks=false;
+                            if(pick.ShowDialog(form)==DialogResult.OK){AppChoice a=apps.Find(delegate(AppChoice c){return c.Target==pick.FileName;});if(a==null){a=new AppChoice(Path.GetFileNameWithoutExtension(pick.FileName),"file",pick.FileName);apps.Add(a);}search.Clear();refresh();list.SelectedItem=a;}
+                        }
+                    };
+                    save.Click+=delegate {AppChoice a=list.SelectedItem as AppChoice;if(a==null)return;try{SaveChoice(a);form.DialogResult=DialogResult.OK;form.Close();}catch(Exception e){MessageBox.Show(form,e.Message,"Unable to save");}};
+                    form.Controls.AddRange(new Control[]{brand,title,sub,current,search,searchLabel,list,empty,browse,cancel,save,footer});empty.BringToFront();form.AcceptButton=save;form.CancelButton=cancel;refresh();form.ActiveControl=search;
+                    if(form.ShowDialog()==DialogResult.OK)Notify("Default saved",selected.Name+" assigned. Press the call key again to launch it.");
+                }
+            } catch(Exception e){Notify("Selection failed",e.Message);}
+            finally {foreach(Bitmap b in artwork.Values)b.Dispose();choosing=false;}
+        }
+        private static void Launch(string target) {
+            ProcessStartInfo info = new ProcessStartInfo(target);
+            info.UseShellExecute = true;
+            using (Process process = Process.Start(info)) { }
+        }
+        private static string FindCalendarShortcut() {
+            Environment.SpecialFolder[] roots = { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms };
+            foreach (Environment.SpecialFolder root in roots) {
+                string folder = Environment.GetFolderPath(root);
+                if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) continue;
+                try {
+                    foreach (string path in Directory.EnumerateFiles(folder, "*.lnk", SearchOption.AllDirectories)) {
+                        if (String.Equals(Path.GetFileNameWithoutExtension(path), "Google Calendar", StringComparison.OrdinalIgnoreCase)) return path;
+                    }
+                } catch (UnauthorizedAccessException) { }
+                catch (IOException) { }
+            }
+            return null;
+        }
+        private string OpenCalendar(bool toggle) {
+            IntPtr existing = FindCalendarWindow();
+            if (existing != IntPtr.Zero) {
+                if (toggle && !IsIconic(existing) && GetForegroundWindow() == existing) {
+                    bool dedicated = IsDedicatedCalendarApp(existing);
+                    // Recheck immediately before acting in case focus changed during identification.
+                    if (GetForegroundWindow() != existing || !IsCalendarWindow(existing))
+                        return "Calendar focus changed; no close requested.";
+                    if (dedicated) {
+                        if (!PostMessage(existing, 0x0010, IntPtr.Zero, IntPtr.Zero))
+                            return "Windows refused the Calendar close request.";
+                        calendarLaunch = DateTime.MinValue; // allow an immediate reopen after close
+                        return "Requested normal close of the Google Calendar app window.";
+                    }
+                    ShowWindowAsync(existing, 6); // SW_MINIMIZE: protect unrelated browser tabs
+                    return "Minimised Calendar browser window; dedicated app identity not verified.";
+                }
+                return Activate(existing) ? "Restored existing Google Calendar window." : "Calendar is already open; Windows did not allow foreground activation.";
+            }
+            if ((DateTime.UtcNow - calendarLaunch).TotalSeconds < 5) return "Calendar launch already requested; duplicate suppressed.";
+            calendarLaunch = DateTime.UtcNow;
+            string shortcut = FindCalendarShortcut();
+            if (shortcut != null) {
+                try { Launch(shortcut); return "Requested installed Google Calendar shortcut."; }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+            }
+            Launch(CalendarUrl);
+            return "Opened Google Calendar URL (installed shortcut not found or failed).";
+        }
+        protected override void ExitThreadCore() {
+            Cleanup();
+            base.ExitThreadCore();
+        }
+        protected override void Dispose(bool disposing) {
+            if (disposing) Cleanup();
+            base.Dispose(disposing);
+        }
+        private void Cleanup() {
+            if (cleaned) return;
+            cleaned = true;
+            holdTimer.Stop();
+            holdTimer.Dispose();
+            if (hotkeys != null) hotkeys.Dispose();
+            dispatcher.Dispose();
+            tray.Visible = false;
+            tray.Dispose();
+            brandIcon.Dispose();
+            menu.Dispose();
+        }
+    }
+}

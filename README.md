@@ -1,0 +1,32 @@
+# BigXPT Collaboration Keys 0.7.2 — integration test (unsigned)
+
+Based on the working C# 0.7 source. No Rust migration in this version.
+
+## Build / install
+Exit any running BigXPT version from its tray icon first. Extract all files. In Windows PowerShell in this directory, review Build.ps1, then run:
+
+    Unblock-File .\Build.ps1
+    powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Run
+
+For a conventional per-user installer, install Inno Setup 6/7 first and run instead:
+
+    powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Installer
+
+Output: dist\BigXPT-Setup-0.7.2.exe. Same installer AppId, saved selection, icon, startup toggle, compact picker and 800 ms hold threshold as v0.7. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
+
+## Changes
+- Calendar: checks visible browser windows for a Google Calendar title; restores/activates matching window instead of launching again. Five-second launch guard covers startup delay. This is a title heuristic, not full browser tab discovery; a hidden tab, different title or slow launch may defeat it. Physical Calendar key toggles: opens when closed, restores or activates a background window, and requests normal close (WM_CLOSE) when a matching foreground Chromium PWA window has an app-specific _crx_ AppUserModelID. If that identity is unavailable or the window is an ordinary browser, it minimises instead of closing unrelated tabs. The tray Open Google Calendar command remains open/activate only. No process termination, extra timer or background monitoring.
+- Screen key: no longer opens DisplaySwitch/Windows Project. Experimental WhatsApp screen-sharing control. Starting sharing may show the application's native picker; user must choose what to share. No webcam toggle or automatic screen selection.
+- Call key: for native WhatsApp, tries to answer using an exact, visible, enabled accessible control; otherwise opens/activates WhatsApp and tries the Calls control. If app is starting, tries for up to about four seconds on demand. Does not place a call automatically.
+- End key: tries an exact active/incoming call control; declines if a recognised incoming call is exposed. No blind keystrokes, clicks or closing the app. Multiple matches or missing controls produce a notification, not an arbitrary action. Other apps retain launch-only support; web apps are not integrated yet.
+- UI Automation executes on a separate MTA worker created only by a key press or diagnostic request. No idle UI Automation polling. 800 ms long press still depends on firmware.
+
+## Test and report
+1. Close extra Calendar windows; press Calendar to open, switch to another app and press to restore, press again to close, then press to reopen. Test minimised restore. With Calendar in a normal multi-tab browser window, verify other tabs are not closed. If an installed PWA minimises rather than closes, report Status / key counts.
+2. Set native WhatsApp in picker. With no call, press Call and check Calls page.
+3. With a consenting test caller, test incoming answer, active end, and start/stop screen sharing. Confirm WhatsApp shows the actual action. Do not share sensitive material during tests.
+4. If a control is not detected, right-click BigXPT tray icon > WhatsApp controls diagnostic while the relevant WhatsApp screen or test call is open. The report is copied if clipboard available. Paste only non-private results. It lists process names and a restricted set of common accessibility labels, not a full accessibility tree. Hidden or differently named controls may be omitted. No data is sent by the tool.
+5. Status / key counts shows last action and on-demand memory/CPU snapshot.
+
+## Limitations
+Windows compilation and runtime have not been tested for 0.7.2. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp only, English labels; Chrome PWAs not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
