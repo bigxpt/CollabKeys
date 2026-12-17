@@ -2,7 +2,7 @@
 [Setup]
 AppId=BigXPT.CollaborationKeys
 AppName=CollabKeys
-AppVersion=0.7.10
+AppVersion=0.7.11
 AppPublisher=BigXPT
 DefaultDirName={localappdata}\Programs\BigXPT Collaboration Keys
 DefaultGroupName=CollabKeys
@@ -11,7 +11,7 @@ PrivilegesRequired=lowest
 AppMutex=Local\BigXPT.CollaborationKeys
 MinVersion=10.0
 OutputDir=dist
-OutputBaseFilename=CollabKeys-Setup-0.7.10
+OutputBaseFilename=CollabKeys-Setup-0.7.11
 SetupIconFile=CollabKeys.ico
 UninstallDisplayIcon={app}\CollabKeys.exe
 WizardStyle=modern
@@ -20,7 +20,7 @@ SolidCompression=yes
 Uninstallable=yes
 CloseApplications=no
 RestartApplications=no
-VersionInfoVersion=0.7.10.0
+VersionInfoVersion=0.7.11.0
 VersionInfoCompany=BigXPT
 VersionInfoDescription=CollabKeys Setup
 
@@ -41,11 +41,11 @@ Name: "{userprograms}\CollabKeys"; Filename: "{app}\CollabKeys.exe"; WorkingDir:
 Name: "{userdesktop}\CollabKeys"; Filename: "{app}\CollabKeys.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
-; Do not enable startup by default. Remove only our own entry on uninstall.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "BigXPT Collaboration Keys"; Flags: uninsdeletevalue
-
-; Preserve an enabled startup entry pointing to the previous installed executable.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BigXPT Collaboration Keys"; ValueData: """{app}\CollabKeys.exe"""; Check: LegacyStartupEnabled; Flags: uninsdeletevalue
+; Register the installed executable for this user only. Never change Windows'
+; Startup apps approval settings or other applications' Run values.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BigXPT Collaboration Keys"; ValueData: """{app}\CollabKeys.exe"""; Check: StartupRequested; Flags: uninsdeletevalue
+; Explicit opt-out also removes an existing entry on upgrade.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "BigXPT Collaboration Keys"; Check: StartupNotRequested; Flags: deletevalue uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\CollabKeys.exe"; Description: "Launch CollabKeys"; Flags: nowait postinstall skipifsilent
@@ -58,12 +58,50 @@ Type: dirifempty; Name: "{localappdata}\BigXPT\CollaborationKeys"
 Type: dirifempty; Name: "{localappdata}\BigXPT"
 
 [Code]
-function LegacyStartupEnabled: Boolean;
+const
+  StartupRunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  StartupValueName = 'BigXPT Collaboration Keys';
+  LegacyUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\BigXPT.CollaborationKeys_is1';
+
+var
+  StartupPage: TInputOptionWizardPage;
+
+function ExistingInstall: Boolean;
+begin
+  { Same per-user AppId in all earlier installers. File checks also cover
+    older installs in the original default directory. }
+  Result := RegKeyExists(HKCU, LegacyUninstallKey) or
+    FileExists(ExpandConstant('{localappdata}\Programs\BigXPT Collaboration Keys\CollabKeys.exe')) or
+    FileExists(ExpandConstant('{localappdata}\Programs\BigXPT Collaboration Keys\BigXPT-Collaboration-Keys.exe'));
+end;
+
+function ExistingStartupEntry: Boolean;
 var
   Existing: String;
 begin
   Result := False;
-  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
-    'BigXPT Collaboration Keys', Existing) then
-    Result := CompareText(Existing, '"' + ExpandConstant('{app}\BigXPT-Collaboration-Keys.exe') + '"') = 0;
+  if RegQueryStringValue(HKCU, StartupRunKey, StartupValueName, Existing) then
+    Result := Trim(Existing) <> '';
+end;
+
+procedure InitializeWizard;
+begin
+  StartupPage := CreateInputOptionPage(wpSelectTasks,
+    'Windows startup', 'Choose how CollabKeys starts',
+    'CollabKeys runs quietly in the system tray. You can change this setting at any time from its tray menu. Windows Startup apps settings may override it.',
+    False, False);
+  StartupPage.Add('Automatically start CollabKeys when I sign into Windows');
+  { Default on for fresh installations. On upgrades use the current Run
+    entry, not the previous installer's task selection (which may be stale). }
+  StartupPage.Values[0] := (not ExistingInstall) or ExistingStartupEntry;
+end;
+
+function StartupRequested: Boolean;
+begin
+  Result := StartupPage.Values[0];
+end;
+
+function StartupNotRequested: Boolean;
+begin
+  Result := not StartupRequested;
 end;

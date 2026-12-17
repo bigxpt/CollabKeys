@@ -1,4 +1,4 @@
-# CollabKeys 0.7.10 - build on Windows PowerShell 5.1; no downloads or elevation.
+# CollabKeys 0.7.11 - build on Windows PowerShell 5.1; no downloads or elevation.
 [CmdletBinding()]
 param([switch]$Installer, [switch]$Run, [string]$InnoCompiler)
 $ErrorActionPreference = 'Stop'
@@ -31,7 +31,7 @@ if ($Installer) {
     if (-not $InnoCompiler -or -not (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) { throw 'App built, but Inno Setup 6 or 7 was not found. Install it from https://jrsoftware.org/isdl.php or supply -InnoCompiler with the path to ISCC.exe.' }
     & $InnoCompiler (Join-Path $root 'CollabKeys.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
-    $setup = Join-Path $dist 'CollabKeys-Setup-0.7.10.exe'
+    $setup = Join-Path $dist 'CollabKeys-Setup-0.7.11.exe'
     if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Expected setup executable not found.' }
     Write-Host "Built installer: $setup"
     Get-FileHash -Algorithm SHA256 $setup | Format-List

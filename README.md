@@ -8,7 +8,7 @@
 
 CollabKeys is a lightweight Windows utility that makes compatible dedicated keyboard collaboration keys useful across calling and productivity applications. It runs in the notification area, uses Windows hotkey messages, and performs application automation only on demand.
 
-**Current source:** v0.7.10 (C#, rebrand of v0.7.9). The rebranded build is unsigned and has not yet been compiled or regression-tested on Windows. The original C# snapshots remain in the Git history.
+**Current source:** v0.7.11 (C#; installer startup preference update). This update is unsigned and has not yet been compiled or regression-tested on Windows. The original C# snapshots remain in the Git history.
 
 ## Features
 
@@ -21,7 +21,7 @@ CollabKeys is a lightweight Windows utility that makes compatible dedicated keyb
 
 - Dark, searchable calling application picker and resizable Screen key settings.
 - Experimental native WhatsApp and selected Chrome WhatsApp Web call controls through Windows UI Automation. Other discovered calling apps are launch-only.
-- Saved calling application and Screen key preferences, optional per-user startup and on-demand diagnostics.
+- Saved calling application and Screen key preferences, configurable per-user startup and on-demand diagnostics.
 - Event-driven hotkeys; no idle WhatsApp scanning, telemetry or account credentials. Long-press polling runs only during key holds. No additional browser extension.
 - Starting screen sharing leaves the choice of screen/window/tab to the user.
 
@@ -46,13 +46,19 @@ Install Inno Setup 6 or 7 for `-Installer`. Omit `-Installer` to compile the sta
 
 Outputs:
 - `dist\CollabKeys.exe`
-- `dist\CollabKeys-Setup-0.7.10.exe`
+- `dist\CollabKeys-Setup-0.7.11.exe`
 
 The installer is per-user and unsigned; no administrator privileges are intended for normal use. A Windows security warning may appear. Only run builds you trust.
 
-## Upgrading from BigXPT
+## Start with Windows
 
-The original installer AppId, mutex, preference directory and startup registry value name are retained for compatibility. The installer is intended to replace the old executable and shortcuts and update a startup entry that points to the old installed executable. Back up the old installer and `%LOCALAPPDATA%\BigXPT\CollaborationKeys` before upgrading; do not uninstall first if you want to preserve preferences. Upgrade behavior still requires Windows testing. Fresh installs also retain the legacy internal paths.
+The installer includes a Windows startup page. On a fresh installation the checkbox is selected by default. Uncheck it to opt out. When upgrading an installed version, the initial checkbox reflects the existing CollabKeys/BigXPT startup registry entry; change it if desired. Silent installations use the same defaults. The existing desktop shortcut task remains independent.
+
+CollabKeys starts quietly in the notification area when you sign in. To change the setting after installation, right-click the tray icon and select **Start with Windows**. Windows Settings > Apps > Startup (or Task Manager > Startup apps) can independently disable the entry; the installer does not override that Windows setting. Portable builds do not automatically register themselves. Uninstalling removes the app's own startup entry.
+
+## Upgrading from BigXPT or CollabKeys
+
+The original installer AppId, mutex, preference directory and startup registry value name are retained for compatibility. The installer is intended to replace the old executable and shortcuts and update the startup entry to the new installed executable when startup is selected, or remove the entry when it is not. Back up the old installer and `%LOCALAPPDATA%\BigXPT\CollaborationKeys` before upgrading; do not uninstall first if you want to preserve preferences. Upgrade behavior still requires Windows testing. Fresh installs also retain the legacy internal paths.
 
 ## Diagnostics and performance
 

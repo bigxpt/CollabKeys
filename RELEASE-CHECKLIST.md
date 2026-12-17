@@ -1,11 +1,17 @@
-# Windows release checklist — v0.7.10
+# Windows release checklist — v0.7.11
 
-All boxes below require confirmation on Windows; the source rebrand was statically reviewed only.
+All boxes below require confirmation on Windows; the installer startup update was statically reviewed only.
 
 - [ ] Build standalone executable and Inno Setup installer without errors.
 - [ ] Check product name, publisher, version, icon, tray menu, both settings dialogs and notification titles.
 - [ ] Test clean per-user install and exit/restart; confirm all four hotkeys register.
 - [ ] Back up v0.7.9 preferences and test upgrade without uninstall; confirm saved modes, app selection, startup opt-in/out and old shortcut replacement.
+- [ ] Fresh install with default startup checked: verify HKCU Run entry points to installed CollabKeys.exe, sign out/in and confirm quiet tray launch.
+- [ ] Fresh install with startup unchecked: sign out/in and confirm no automatic launch.
+- [ ] Upgrade v0.7.10 with startup enabled, then separately with startup disabled using the tray: confirm checkbox defaults reflect the current entry, and changing it takes effect.
+- [ ] Upgrade an older BigXPT install with startup enabled: verify the existing entry points to CollabKeys.exe, not the removed executable.
+- [ ] Disable via Windows Startup apps, upgrade, and confirm the Windows override is not reset. Confirm tray opt-in/out and uninstall entry cleanup.
+- [ ] Verify silent fresh and upgrade installs use the documented defaults.
 - [ ] Test Calendar open, restore, toggle and normal browser behavior.
 - [ ] Test WhatsApp Chrome app activation from background/minimized; accept, decline and end consenting test calls.
 - [ ] Test short Screen key in both modes, sharing picker and cancel, stop sharing, camera on/off.

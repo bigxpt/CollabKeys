@@ -15,8 +15,8 @@ using System.Text;
 [assembly: AssemblyProduct("CollabKeys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.10.0")]
-[assembly: AssemblyFileVersion("0.7.10.0")]
+[assembly: AssemblyVersion("0.7.11.0")]
+[assembly: AssemblyFileVersion("0.7.11.0")]
 
 namespace CollabKeys {
     internal static class Program {
@@ -135,9 +135,9 @@ namespace CollabKeys {
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "CollabKeys v0.7.10";
+            tray.Text = "CollabKeys v0.7.11";
             menu = new ContextMenuStrip();
-            menu.Items.Add("CollabKeys v0.7.10").Enabled = false;
+            menu.Items.Add("CollabKeys v0.7.11").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -181,7 +181,7 @@ namespace CollabKeys {
             tray.ShowBalloonTip(3000, "CollabKeys - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "CollabKeys v0.7.10\n\n";
+            string text = "CollabKeys v0.7.11\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
             text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nScreen key mode: " + (screenCameraMode ? "Camera on / off" : "Share / stop sharing") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nLast screen-key hold: " + lastScreenHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms; Screen settings hold requires a sustained F22 signal.";
             // On-demand diagnostic snapshot, not a background performance monitor.
