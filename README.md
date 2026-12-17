@@ -1,4 +1,4 @@
-# BigXPT Collaboration Keys 0.7.4 — integration test (unsigned)
+# BigXPT Collaboration Keys 0.7.5 — integration test (unsigned)
 
 Based on the working C# 0.7 source. No Rust migration in this version.
 
@@ -12,14 +12,14 @@ For a conventional per-user installer, install Inno Setup 6/7 first and run inst
 
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Installer
 
-Output: dist\BigXPT-Setup-0.7.4.exe. Same installer AppId, saved selection, icon, startup toggle, compact picker and 800 ms hold threshold as v0.7. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
+Output: dist\BigXPT-Setup-0.7.5.exe. Same installer AppId, saved selection, icon and startup toggle; a redesigned DPI-scaled picker with a 500 ms hold threshold. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
 
 ## Changes
 - Calendar: checks visible browser windows for a Google Calendar title; restores/activates matching window instead of launching again. Five-second launch guard covers startup delay. This is a title heuristic, not full browser tab discovery; a hidden tab, different title or slow launch may defeat it. Physical Calendar key toggles: opens when closed, restores or activates a background window, and requests normal close (WM_CLOSE) when a matching foreground Chromium PWA window has an app-specific _crx_ AppUserModelID. If that identity is unavailable or the window is an ordinary browser, it minimises instead of closing unrelated tabs. The tray Open Google Calendar command remains open/activate only. No process termination, extra timer or background monitoring.
 - Screen key: no longer opens DisplaySwitch/Windows Project. Experimental WhatsApp screen-sharing control. Starting sharing may show the application's native picker; user must choose what to share. No webcam toggle or automatic screen selection.
 - Call key: for native WhatsApp, tries to answer using an exact, visible, enabled accessible control; otherwise opens/activates WhatsApp and tries the Calls control. If app is starting, tries for up to about four seconds on demand. Does not place a call automatically.
 - End key: tries an exact active/incoming call control; declines if a recognised incoming call is exposed. No blind keystrokes, clicks or closing the app. Multiple matches or missing controls produce a notification, not an arbitrary action. Other apps retain launch-only support, except the selected Chrome WhatsApp PWA in the experimental test below.
-- UI Automation executes on a separate MTA worker created only by a key press or diagnostic request. No idle UI Automation polling. 800 ms long press still depends on firmware.
+- UI Automation executes on a separate MTA worker created only by a key press or diagnostic request. No idle UI Automation polling. 500 ms long press still depends on firmware.
 
 ## Test and report
 1. Close extra Calendar windows; press Calendar to open, switch to another app and press to restore, press again to close, then press to reopen. Test minimised restore. With Calendar in a normal multi-tab browser window, verify other tabs are not closed. If an installed PWA minimises rather than closes, report Status / key counts.
@@ -29,7 +29,7 @@ Output: dist\BigXPT-Setup-0.7.4.exe. Same installer AppId, saved selection, icon
 5. Status / key counts shows last action and on-demand memory/CPU snapshot.
 
 ## Limitations
-Windows compilation and runtime have not been tested for 0.7.3. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end only, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
+Windows compilation and runtime have not been tested for 0.7.5. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end only, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
 
 ## v0.7.3 — Chrome WhatsApp PWA call-control experiment
 - A short Call press and End now route to experimental Chrome WhatsApp automation when Chrome web app is the saved WhatsApp choice. Screen sharing remains native-only. Other apps and Calendar behavior are unchanged.
@@ -44,3 +44,10 @@ Windows compilation and runtime have not been tested for 0.7.3. Accessible contr
 - In fallback mode only exact enabled, visible, invokable call buttons within the verified document are considered. Recheck origin and ancestry immediately before invocation. No blind keystrokes or coordinate clicks. Avoid launching duplicate apps if a title candidate already exists.
 - Diagnostic adds verification mode, top-level document count, exposed URL count and verified origin count for each candidate. No raw URLs, titles or chat contents are printed.
 - Windows runtime and compilation remain untested. Chrome may not expose document URLs or call controls, particularly on separate popups or minimized windows. If verification fails, run diagnostic with WhatsApp visible and a consenting test call active. Existing UI Automation calls have no hard timeout.
+
+## v0.7.5 — calling app picker refresh
+- Hold the Call key (Alt+F15) for 500 ms to open the picker; the on-demand timer checks every 25 ms. Short presses retain the existing behavior. A keyboard that sends only a shortcut pulse cannot report a sustained hold.
+- New dark layout: scaled pixel fonts and matching spacing, larger resizable app list, separate search label, clear default indicator and full-width footer/button text. The window opens centered on the active monitor, with temporary TopMost and an explicit activation/focus request. TopMost is removed immediately; Windows may still deny foreground activation.
+- Uninstaller and obvious maintenance entries excluded from automatic discovery; distinct desktop and web app sources retained. Search, Browse, Enter, Escape and double-click selection are supported.
+- Existing v0.7.4 WhatsApp origin verification, native controls, calendar toggle, configuration and installer identity unchanged. This UI/hold update does not independently fix or verify WhatsApp call controls.
+- Test at Windows display scales 100%, 125%, 150% and 200%, including small monitors, multiple monitors, resize, activation from another app, short press and 0.5-second hold. Confirm the picker is not permanently always-on-top and no call is placed by a long hold. Windows build/runtime not verified in this environment.

@@ -15,8 +15,8 @@ using System.Text;
 [assembly: AssemblyProduct("BigXPT Collaboration Keys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.4.0")]
-[assembly: AssemblyFileVersion("0.7.4.0")]
+[assembly: AssemblyVersion("0.7.5.0")]
+[assembly: AssemblyFileVersion("0.7.5.0")]
 
 namespace BigXPT {
     internal static class Program {
@@ -96,7 +96,7 @@ namespace BigXPT {
         private bool choosing;
         private readonly System.Windows.Forms.Timer holdTimer = new System.Windows.Forms.Timer();
         private readonly Stopwatch holdClock = new Stopwatch();
-        private const int HoldMs = 800;
+        private const int HoldMs = 500;
         private long lastHoldMs;
         private AppChoice selected;
         private DateTime calendarLaunch = DateTime.MinValue;
@@ -116,14 +116,14 @@ namespace BigXPT {
         internal KeyContext() {
             selected = LoadChoice();
             IntPtr dispatchHandle = dispatcher.Handle;
-            holdTimer.Interval = 50; // Only runs during an active call-key hold; no idle polling.
+            holdTimer.Interval = 25; // Only runs during an active call-key hold; no idle polling.
             holdTimer.Tick += delegate { CheckHold(); };
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "BigXPT Collaboration Keys v0.7.4";
+            tray.Text = "BigXPT Collaboration Keys v0.7.5";
             menu = new ContextMenuStrip();
-            menu.Items.Add("BigXPT Collaboration Keys v0.7.4").Enabled = false;
+            menu.Items.Add("BigXPT Collaboration Keys v0.7.5").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -165,7 +165,7 @@ namespace BigXPT {
             tray.ShowBalloonTip(3000, "BigXPT - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "BigXPT Collaboration Keys v0.7.4\n\n";
+            string text = "BigXPT Collaboration Keys v0.7.5\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
             text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms.";
             // On-demand diagnostic snapshot, not a background performance monitor.
@@ -615,7 +615,9 @@ namespace BigXPT {
         }
         private static bool IsCallingApp(string name) {
             string[] tokens = {"whatsapp", "teams", "zoom", "phone link", "mobile devices", "telegram", "google meet", "webex", "skype", "discord", "signal", "slack", "viber", "ringcentral", "jitsi", "messenger", "imo", "facetime", "linphone", "zoiper", "3cx"};
-            string lower = name.ToLowerInvariant();
+            string lower = name.Trim().ToLowerInvariant();
+            // Do not offer Start-menu uninstallers or maintenance utilities as calling apps.
+            if (lower.StartsWith("uninstall") || lower.StartsWith("remove ") || lower.StartsWith("repair ") || lower.StartsWith("update ") || lower.StartsWith("install ")) return false;
             if (lower.Trim() == "meet") return true;
             foreach (string token in tokens) if (lower.Contains(token)) return true;
             return false;
@@ -712,80 +714,166 @@ namespace BigXPT {
             return SystemIcons.Application.ToBitmap();
         }
         private static Color RGB(int r,int g,int b){return Color.FromArgb(r,g,b);}
-        private static Button MakeButton(string text, Color back, Color fore, int x,int y,int w,int h) {
-            Button b=new Button(); b.Text=text; b.FlatStyle=FlatStyle.Flat; b.FlatAppearance.BorderSize=0;
-            b.BackColor=back;b.ForeColor=fore;b.Cursor=Cursors.Hand;b.SetBounds(x,y,w,h);return b;
+        private static Button MakeButton(string text, Color back, Color fore, Font font, int height) {
+            Button b=new Button(); b.Text=text; b.Font=font; b.FlatStyle=FlatStyle.Flat;
+            b.FlatAppearance.BorderSize=0; b.BackColor=back; b.ForeColor=fore;
+            b.Cursor=Cursors.Hand; b.UseVisualStyleBackColor=false;
+            b.Dock=DockStyle.Fill; b.Margin=Padding.Empty; b.Height=height; return b;
         }
         private static System.Drawing.Drawing2D.GraphicsPath RoundRect(Rectangle r,int radius) {
             int d=radius*2; System.Drawing.Drawing2D.GraphicsPath p=new System.Drawing.Drawing2D.GraphicsPath();
             p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;
+        }
+        private static Label PickerLabel(string text, Font font, Color color, int height, int bottom) {
+            Label l=new Label(); l.Text=text; l.Font=font; l.ForeColor=color;
+            l.Dock=DockStyle.Fill; l.AutoSize=false; l.AutoEllipsis=true;
+            l.TextAlign=ContentAlignment.MiddleLeft; l.Margin=new Padding(0,0,0,bottom); l.Height=height;
+            return l;
+        }
+        private static void AddPickerRow(TableLayoutPanel layout, Control control, int height) {
+            int row=layout.RowCount++; layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
+            layout.Controls.Add(control,0,row);
         }
         private void ChooseApp() {
             if (choosing) return;
             choosing=true;
             Dictionary<AppChoice,Bitmap> artwork=new Dictionary<AppChoice,Bitmap>();
             try {
-                List<AppChoice> apps=DiscoverApps();
-                if(selected!=null && !apps.Exists(delegate(AppChoice a){return a.Target==selected.Target;})) apps.Add(selected);
+                List<AppChoice> apps=new List<AppChoice>();
+                if(selected!=null) apps.Add(selected);
                 Color bg=RGB(15,19,28), panel=RGB(24,31,44), muted=RGB(159,174,194), white=RGB(239,245,255), accent=RGB(99,163,255), selectedBg=RGB(30,52,82);
-                using(Form form=new Form())
-                using(Font headline=new Font("Segoe UI",16,FontStyle.Bold))
-                using(Font regular=new Font("Segoe UI",10))
-                using(Font small=new Font("Segoe UI",9))
-                using(Font nameFont=new Font("Segoe UI",11,FontStyle.Bold)) {
-                    form.Text="BigXPT | Calling application";form.StartPosition=FormStartPosition.CenterScreen;
-                    form.FormBorderStyle=FormBorderStyle.Sizable;form.MaximizeBox=true;form.MinimizeBox=false;form.Icon=brandIcon;
-                    form.AutoScaleMode=AutoScaleMode.Dpi;form.ClientSize=new Size(430,380);form.MinimumSize=new Size(360+form.Width-form.ClientSize.Width,320+form.Height-form.ClientSize.Height);form.BackColor=bg;form.ForeColor=white;form.Font=regular;
-                    Label brand=new Label();brand.Text="BIGXPT   /   COLLABORATION KEYS";brand.ForeColor=accent;brand.Font=small;brand.SetBounds(16,12,398,19);
-                    Label title=new Label();title.Text="Choose your calling app";title.Font=headline;title.SetBounds(13,33,401,35);
-                    Label sub=new Label();sub.Text="Choose an installed app, or browse for one.";sub.ForeColor=muted;sub.SetBounds(16,70,398,22);
-                    Label current=new Label();current.Text=selected==null?"CURRENT DEFAULT   /   Not assigned":"CURRENT DEFAULT   /   "+selected.Name;current.ForeColor=accent;current.Font=small;current.SetBounds(16,94,398,20);
-                    TextBox search=new TextBox();search.BackColor=panel;search.ForeColor=white;search.BorderStyle=BorderStyle.FixedSingle;search.SetBounds(16,119,398,24);search.AccessibleName="Search installed apps";
-                    Label searchLabel=new Label();searchLabel.Text="Search installed apps";searchLabel.ForeColor=muted;searchLabel.Font=small;searchLabel.SetBounds(16,145,398,18);
-                    ListBox list=new ListBox();list.BackColor=bg;list.ForeColor=white;list.BorderStyle=BorderStyle.None;list.DrawMode=DrawMode.OwnerDrawFixed;list.ItemHeight=56;list.IntegralHeight=false;list.SetBounds(16,166,398,142);list.AccessibleName="Installed calling applications";
-                    Label empty=new Label();empty.Text="No matching apps. Browse for an installed shortcut or executable.";empty.ForeColor=muted;empty.SetBounds(20,175,390,54);empty.Visible=false;
-                    Button browse=MakeButton("Browse...",panel,white,16,336,84,31);
-                    Button cancel=MakeButton("Cancel",panel,white,218,336,80,31);cancel.DialogResult=DialogResult.Cancel;
-                    Button save=MakeButton("Set default",accent,bg,308,336,106,31);
-                    Label footer=new Label();footer.Text="Hold the call key for 0.8 s to change your app.";footer.Font=small;footer.ForeColor=muted;footer.SetBounds(16,312,398,21);
-                    AnchorStyles across=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-                    foreach(Control c in new Control[]{brand,title,sub,current,search,searchLabel,empty}) c.Anchor=across;
-                    foreach(Label l in new Label[]{brand,title,sub,current,footer}) l.AutoEllipsis=true;
-                    list.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;
-                    footer.Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;
-                    browse.Anchor=AnchorStyles.Bottom|AnchorStyles.Left;
-                    cancel.Anchor=save.Anchor=AnchorStyles.Bottom|AnchorStyles.Right;
-                    list.Resize+=delegate{list.Invalidate();};
-                    Action refresh=delegate {
-                        string prior=list.SelectedItem==null?(selected==null?null:selected.Target):((AppChoice)list.SelectedItem).Target;
-                        list.BeginUpdate();list.Items.Clear();int match=-1;
-                        foreach(AppChoice app in apps) if((app.Name+" "+app.Source).IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0) {int index=list.Items.Add(app);if(app.Target==prior)match=index;}
-                        if(match>=0)list.SelectedIndex=match;list.EndUpdate();empty.Visible=list.Items.Count==0;save.Enabled=list.SelectedItem!=null;
-                    };
-                    list.DrawItem+=delegate(object sender,DrawItemEventArgs e) {
-                        if(e.Index<0)return; AppChoice a=(AppChoice)list.Items[e.Index];bool active=(e.State&DrawItemState.Selected)!=0;
-                        e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                        using(var background=new SolidBrush(bg))e.Graphics.FillRectangle(background,e.Bounds);Rectangle card=new Rectangle(e.Bounds.X+1,e.Bounds.Y+3,e.Bounds.Width-4,e.Bounds.Height-6);
-                        using(var path=RoundRect(card,10))using(var fill=new SolidBrush(active?selectedBg:panel))using(var pen=new Pen(active?accent:RGB(39,49,66))) {e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(pen,path);}
-                        Bitmap image;if(!artwork.TryGetValue(a,out image)){image=AppArtwork(a);artwork[a]=image;}
-                        e.Graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                        e.Graphics.DrawImage(image,new Rectangle(card.X+10,card.Y+8,34,34));
-                        TextRenderer.DrawText(e.Graphics,a.Name,nameFont,new Rectangle(card.X+53,card.Y+3,Math.Max(1,card.Width-140),23),white,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
-                        TextRenderer.DrawText(e.Graphics,a.Source,small,new Rectangle(card.X+53,card.Y+26,Math.Max(1,card.Width-140),19),muted,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
-                        if(selected!=null && selected.Target==a.Target) TextRenderer.DrawText(e.Graphics,"DEFAULT",small,new Rectangle(card.Right-82,card.Y+12,70,24),accent,TextFormatFlags.Right|TextFormatFlags.VerticalCenter);
-                        else if(active) TextRenderer.DrawText(e.Graphics,"Selected",small,new Rectangle(card.Right-82,card.Y+12,70,24),accent,TextFormatFlags.Right|TextFormatFlags.VerticalCenter);
-                        if((e.State&DrawItemState.Focus)!=0)e.DrawFocusRectangle();
-                    };
-                    search.TextChanged+=delegate{refresh();};list.SelectedIndexChanged+=delegate{save.Enabled=list.SelectedItem!=null;};
-                    browse.Click+=delegate {
-                        using(OpenFileDialog pick=new OpenFileDialog()) {
-                            pick.Title="Choose a calling application";pick.Filter="Applications and shortcuts (*.exe;*.lnk)|*.exe;*.lnk";pick.CheckFileExists=true;pick.DereferenceLinks=false;
-                            if(pick.ShowDialog(form)==DialogResult.OK){AppChoice a=apps.Find(delegate(AppChoice c){return c.Target==pick.FileName;});if(a==null){a=new AppChoice(Path.GetFileNameWithoutExtension(pick.FileName),"file",pick.FileName);apps.Add(a);}search.Clear();refresh();list.SelectedItem=a;}
-                        }
-                    };
-                    save.Click+=delegate {AppChoice a=list.SelectedItem as AppChoice;if(a==null)return;try{SaveChoice(a);form.DialogResult=DialogResult.OK;form.Close();}catch(Exception e){MessageBox.Show(form,e.Message,"Unable to save");}};
-                    form.Controls.AddRange(new Control[]{brand,title,sub,current,search,searchLabel,list,empty,browse,cancel,save,footer});empty.BringToFront();form.AcceptButton=save;form.CancelButton=cancel;refresh();form.ActiveControl=search;
-                    if(form.ShowDialog()==DialogResult.OK)Notify("Default saved",selected.Name+" assigned. Press the call key again to launch it.");
+                Rectangle work=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
+                using(Form form=new Form()) {
+                    form.Text="BigXPT | Calling app"; form.StartPosition=FormStartPosition.Manual;
+                    form.FormBorderStyle=FormBorderStyle.Sizable; form.MaximizeBox=false; form.MinimizeBox=false;
+                    form.Icon=brandIcon; form.AutoScaleMode=AutoScaleMode.None;
+                    form.BackColor=bg; form.ForeColor=white;
+                    // Scale fonts and geometry together once, rather than mixing fixed pixel bounds
+                    // with WinForms DPI autoscaling. Fit the initial window to the active monitor.
+                    form.Location=work.Location;
+                    float dpi; using(Graphics g=form.CreateGraphics()) dpi=g.DpiX;
+                    float scale=Math.Min(Math.Max(1f,dpi/96f),Math.Min((work.Width-24f)/540f,(work.Height-50f)/570f));
+                    scale=Math.Max(0.5f,scale);
+                    Func<int,int> px=delegate(int v){return Math.Max(1,(int)Math.Round(v*scale));};
+                    using(Font headline=new Font("Segoe UI",px(25),FontStyle.Bold,GraphicsUnit.Pixel))
+                    using(Font regular=new Font("Segoe UI",px(14),FontStyle.Regular,GraphicsUnit.Pixel))
+                    using(Font small=new Font("Segoe UI",px(12),FontStyle.Regular,GraphicsUnit.Pixel))
+                    using(Font nameFont=new Font("Segoe UI",px(16),FontStyle.Bold,GraphicsUnit.Pixel))
+                    using(Font buttonFont=new Font("Segoe UI",px(14),FontStyle.Bold,GraphicsUnit.Pixel)) {
+                        form.Font=regular;
+                        int clientW=Math.Min(px(520),Math.Max(1,work.Width-24));
+                        int clientH=Math.Min(px(530),Math.Max(1,work.Height-50));
+                        form.ClientSize=new Size(clientW,clientH);
+                        int frameW=form.Width-clientW, frameH=form.Height-clientH;
+                        form.MinimumSize=new Size(Math.Min(form.Width,px(440)+frameW),Math.Min(form.Height,px(450)+frameH));
+                        form.Location=new Point(work.Left+Math.Max(0,(work.Width-form.Width)/2),work.Top+Math.Max(0,(work.Height-form.Height)/2));
+                        int pad=px(20);
+                        TableLayoutPanel layout=new TableLayoutPanel(); layout.Dock=DockStyle.Fill; layout.Padding=new Padding(pad,px(14),pad,px(16));
+                        layout.ColumnCount=1; layout.RowCount=0; layout.GrowStyle=TableLayoutPanelGrowStyle.AddRows;
+                        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); layout.BackColor=bg;
+                        Label brand=PickerLabel("BIGXPT  /  COLLABORATION KEYS",small,accent,px(22),0);
+                        Label title=PickerLabel("Choose your calling app",headline,white,px(38),0);
+                        Label sub=PickerLabel("Select the app your Call key should open.",regular,muted,px(27),px(5));
+                        Label current=PickerLabel(selected==null?"CURRENT DEFAULT  /  Not assigned":"CURRENT DEFAULT  /  "+selected.Name,small,accent,px(32),px(5));
+                        current.BackColor=panel; current.Padding=new Padding(px(10),0,px(8),0);
+                        Label searchLabel=PickerLabel("Search installed apps",small,muted,px(22),0);
+                        TextBox search=new TextBox(); search.Font=regular; search.BackColor=panel; search.ForeColor=white;
+                        search.BorderStyle=BorderStyle.None; search.AccessibleName="Search installed apps"; search.Dock=DockStyle.Fill;
+                        Panel searchFrame=new Panel(); searchFrame.BackColor=panel; searchFrame.Padding=new Padding(px(10),px(8),px(10),0);
+                        searchFrame.Dock=DockStyle.Fill; searchFrame.Margin=new Padding(0,0,0,px(8)); searchFrame.Controls.Add(search);
+                        Panel results=new Panel(); results.Dock=DockStyle.Fill; results.Margin=Padding.Empty;
+                        ListBox list=new ListBox(); list.Font=regular; list.BackColor=bg; list.ForeColor=white;
+                        list.BorderStyle=BorderStyle.None; list.DrawMode=DrawMode.OwnerDrawFixed; list.ItemHeight=px(60);
+                        list.IntegralHeight=false; list.Dock=DockStyle.Fill; list.Margin=Padding.Empty; list.AccessibleName="Installed calling applications";
+                        Label empty=PickerLabel("Finding installed apps...",regular,muted,px(50),0);
+                        empty.Dock=DockStyle.Fill; empty.TextAlign=ContentAlignment.MiddleCenter; empty.Visible=false;
+                        results.Controls.Add(list); results.Controls.Add(empty); empty.BringToFront();
+                        Label footer=PickerLabel("Hold the Call key for 0.5 seconds to change apps.",small,muted,px(30),0);
+                        Button browse=MakeButton("Browse...",panel,white,regular,px(40));
+                        Button cancel=MakeButton("Cancel",panel,white,regular,px(40)); cancel.DialogResult=DialogResult.Cancel;
+                        Button save=MakeButton("Set default",accent,bg,buttonFont,px(40));
+                        TableLayoutPanel buttons=new TableLayoutPanel(); buttons.Dock=DockStyle.Fill; buttons.Margin=Padding.Empty;
+                        buttons.ColumnCount=6; buttons.RowCount=1;
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(100)));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(8)));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(88)));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(8)));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(126)));
+                        buttons.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                        buttons.Controls.Add(browse,0,0); buttons.Controls.Add(cancel,3,0); buttons.Controls.Add(save,5,0);
+                        layout.SuspendLayout();
+                        AddPickerRow(layout,brand,px(22)); AddPickerRow(layout,title,px(38));
+                        AddPickerRow(layout,sub,px(32)); AddPickerRow(layout,current,px(38));
+                        AddPickerRow(layout,searchLabel,px(22)); AddPickerRow(layout,searchFrame,px(42));
+                        int resultsRow=layout.RowCount++; layout.RowStyles.Add(new RowStyle(SizeType.Percent,100)); layout.Controls.Add(results,0,resultsRow);
+                        AddPickerRow(layout,footer,px(30)); AddPickerRow(layout,buttons,px(40));
+                        form.Controls.Add(layout); layout.ResumeLayout(true);
+                        search.TabIndex=0; list.TabIndex=1; browse.TabIndex=2; cancel.TabIndex=3; save.TabIndex=4;
+                        form.AcceptButton=save; form.CancelButton=cancel;
+                        list.Resize+=delegate{list.Invalidate();};
+                        bool loading=true;
+                        Action refresh=delegate {
+                            string prior=list.SelectedItem==null?(selected==null?null:selected.Target):((AppChoice)list.SelectedItem).Target;
+                            list.BeginUpdate(); list.Items.Clear(); int match=-1;
+                            foreach(AppChoice app in apps) if((app.Name+" "+app.Source).IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0) {
+                                int index=list.Items.Add(app); if(String.Equals(app.Target,prior,StringComparison.OrdinalIgnoreCase))match=index;
+                            }
+                            if(match>=0)list.SelectedIndex=match;
+                            else if(list.Items.Count>0 && !loading)list.SelectedIndex=0;
+                            list.EndUpdate(); empty.Text=loading?"Finding installed apps...":"No matching apps. Try another search or Browse.";
+                            empty.Visible=list.Items.Count==0; save.Enabled=list.SelectedItem!=null;
+                        };
+                        list.DrawItem+=delegate(object sender,DrawItemEventArgs e) {
+                            if(e.Index<0 || e.Index>=list.Items.Count)return;
+                            AppChoice a=(AppChoice)list.Items[e.Index]; bool active=(e.State&DrawItemState.Selected)!=0;
+                            bool isDefault=selected!=null && String.Equals(selected.Target,a.Target,StringComparison.OrdinalIgnoreCase);
+                            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                            using(var background=new SolidBrush(bg))e.Graphics.FillRectangle(background,e.Bounds);
+                            Rectangle card=new Rectangle(e.Bounds.X+1,e.Bounds.Y+px(3),Math.Max(1,e.Bounds.Width-px(5)),e.Bounds.Height-px(6));
+                            int radius=Math.Min(px(9),Math.Min(card.Width,card.Height)/2);
+                            if(radius<1)return;
+                            using(var path=RoundRect(card,radius))using(var fill=new SolidBrush(active?selectedBg:panel))using(var pen=new Pen(active?accent:RGB(39,49,66))) {e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(pen,path);}
+                            Bitmap image;if(!artwork.TryGetValue(a,out image)){image=AppArtwork(a);artwork[a]=image;}
+                            e.Graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                            int iconSize=px(34); e.Graphics.DrawImage(image,new Rectangle(card.X+px(10),card.Y+(card.Height-iconSize)/2,iconSize,iconSize));
+                            string badge=isDefault?"DEFAULT":(active?"Selected":"");
+                            int reserve=badge.Length==0?px(10):px(84); int textX=card.X+px(56);
+                            int textWidth=Math.Max(1,card.Right-textX-reserve);
+                            TextFormatFlags flags=TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix;
+                            TextRenderer.DrawText(e.Graphics,a.Name,nameFont,new Rectangle(textX,card.Y+px(5),textWidth,px(24)),white,flags);
+                            TextRenderer.DrawText(e.Graphics,a.Source,small,new Rectangle(textX,card.Y+px(29),textWidth,px(19)),muted,flags);
+                            if(badge.Length>0)TextRenderer.DrawText(e.Graphics,badge,small,new Rectangle(card.Right-px(82),card.Y,px(74),card.Height),accent,flags|TextFormatFlags.Right);
+                            if((e.State&DrawItemState.Focus)!=0 && list.Focused)e.DrawFocusRectangle();
+                        };
+                        search.TextChanged+=delegate{refresh();}; list.SelectedIndexChanged+=delegate{save.Enabled=list.SelectedItem!=null;};
+                        browse.Click+=delegate {
+                            using(OpenFileDialog pick=new OpenFileDialog()) {
+                                pick.Title="Choose a calling application";pick.Filter="Applications and shortcuts (*.exe;*.lnk)|*.exe;*.lnk";pick.CheckFileExists=true;pick.DereferenceLinks=false;
+                                if(pick.ShowDialog(form)==DialogResult.OK){AppChoice a=apps.Find(delegate(AppChoice c){return String.Equals(c.Target,pick.FileName,StringComparison.OrdinalIgnoreCase);});if(a==null){a=new AppChoice(Path.GetFileNameWithoutExtension(pick.FileName),"file",pick.FileName);apps.Add(a);}search.Clear();refresh();list.SelectedItem=a;}
+                            }
+                        };
+                        save.Click+=delegate {AppChoice a=list.SelectedItem as AppChoice;if(a==null)return;try{SaveChoice(a);form.DialogResult=DialogResult.OK;form.Close();}catch(Exception e){MessageBox.Show(form,e.Message,"Unable to save");}};
+                        list.DoubleClick+=delegate {if(list.IndexFromPoint(list.PointToClient(Cursor.Position))>=0 && save.Enabled)save.PerformClick();};
+                        // Show and activate before app discovery can delay the hotkey response.
+                        // TopMost is only a temporary presentation aid, not a permanent window mode.
+                        form.TopMost=true; form.ActiveControl=search; refresh();
+                        form.Shown+=delegate {
+                            form.BringToFront(); form.Activate(); SetForegroundWindow(form.Handle); search.Focus();
+                            form.BeginInvoke((MethodInvoker)delegate {
+                                if(form.IsDisposed)return;
+                                form.TopMost=false; form.Activate(); SetForegroundWindow(form.Handle); search.Focus();
+                                form.UseWaitCursor=true; form.Update();
+                                try {
+                                    List<AppChoice> discovered=DiscoverApps();
+                                    foreach(AppChoice a in discovered) if(!apps.Exists(delegate(AppChoice b){return String.Equals(a.Target,b.Target,StringComparison.OrdinalIgnoreCase);}))apps.Add(a);
+                                    apps.Sort(delegate(AppChoice a,AppChoice b){return StringComparer.CurrentCultureIgnoreCase.Compare(a.Name,b.Name);});
+                                } catch(Exception e){Notify("App discovery",e.Message);}
+                                finally {loading=false;form.UseWaitCursor=false;refresh();}
+                            });
+                        };
+                        if(form.ShowDialog()==DialogResult.OK)Notify("Default saved",selected.Name+" assigned. Press the call key again to launch it.");
+                    }
                 }
             } catch(Exception e){Notify("Selection failed",e.Message);}
             finally {foreach(Bitmap b in artwork.Values)b.Dispose();choosing=false;}
