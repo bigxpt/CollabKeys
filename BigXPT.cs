@@ -15,8 +15,8 @@ using System.Text;
 [assembly: AssemblyProduct("BigXPT Collaboration Keys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.6.0")]
-[assembly: AssemblyFileVersion("0.7.6.0")]
+[assembly: AssemblyVersion("0.7.7.0")]
+[assembly: AssemblyFileVersion("0.7.7.0")]
 
 namespace BigXPT {
     internal static class Program {
@@ -96,6 +96,10 @@ namespace BigXPT {
         private bool choosing;
         private readonly System.Windows.Forms.Timer holdTimer = new System.Windows.Forms.Timer();
         private readonly Stopwatch holdClock = new Stopwatch();
+        private readonly System.Windows.Forms.Timer screenHoldTimer = new System.Windows.Forms.Timer();
+        private readonly Stopwatch screenHoldClock = new Stopwatch();
+        private readonly System.Windows.Forms.Timer diagnosticTimer = new System.Windows.Forms.Timer();
+        private long lastScreenHoldMs;
         private const int HoldMs = 500;
         private long lastHoldMs;
         private AppChoice selected;
@@ -118,12 +122,16 @@ namespace BigXPT {
             IntPtr dispatchHandle = dispatcher.Handle;
             holdTimer.Interval = 25; // Only runs during an active call-key hold; no idle polling.
             holdTimer.Tick += delegate { CheckHold(); };
+            screenHoldTimer.Interval = 25;
+            screenHoldTimer.Tick += delegate { CheckScreenHold(); };
+            diagnosticTimer.Interval=5000;
+            diagnosticTimer.Tick += delegate { diagnosticTimer.Stop(); StartWhatsAppAction("diagnostic"); };
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "BigXPT Collaboration Keys v0.7.6";
+            tray.Text = "BigXPT Collaboration Keys v0.7.7";
             menu = new ContextMenuStrip();
-            menu.Items.Add("BigXPT Collaboration Keys v0.7.6").Enabled = false;
+            menu.Items.Add("BigXPT Collaboration Keys v0.7.7").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -134,7 +142,9 @@ namespace BigXPT {
             startupItem.Checked = StartupEnabled();
             menu.Items.Add("Open Google Calendar", null, delegate { RunAction(1, false); });
             menu.Items.Add("Meeting screen sharing", null, delegate { RunAction(2, false); });
+            menu.Items.Add("WhatsApp video call / camera", null, delegate { ScreenAction(true); });
             menu.Items.Add("WhatsApp controls diagnostic", null, delegate { StartWhatsAppAction("diagnostic"); });
+            menu.Items.Add("WhatsApp diagnostic (5-second delay)", null, delegate { diagnosticTimer.Stop(); diagnosticTimer.Start(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { ExitThread(); });
             tray.ContextMenuStrip = menu;
@@ -165,9 +175,9 @@ namespace BigXPT {
             tray.ShowBalloonTip(3000, "BigXPT - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "BigXPT Collaboration Keys v0.7.6\n\n";
+            string text = "BigXPT Collaboration Keys v0.7.7\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
-            text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms.";
+            text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nLast screen-key hold: " + lastScreenHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms; screen/video hold requires a sustained F22 signal.";
             // On-demand diagnostic snapshot, not a background performance monitor.
             using (Process self = Process.GetCurrentProcess()) {
                 text += String.Format("\n\nWorking set: {0:F1} MiB | Private bytes: {1:F1} MiB\nTotal CPU time: {2:F3} seconds (cumulative, not idle CPU %).", self.WorkingSet64 / 1048576.0, self.PrivateMemorySize64 / 1048576.0, self.TotalProcessorTime.TotalSeconds);
@@ -180,8 +190,7 @@ namespace BigXPT {
                 switch (id) {
                     case 1: last = OpenCalendar(fromHotkey); break;
                     case 2:
-                        if (IsWhatsAppSelected()) StartWhatsAppAction("share");
-                        else { last = "Screen sharing is not yet supported for the assigned app."; Notify("Screen sharing", last); }
+                        if (fromHotkey) BeginScreenPress(); else ScreenAction(false);
                         break;
                     case 3:
                         BeginCallPress();
@@ -225,6 +234,26 @@ namespace BigXPT {
                 holdTimer.Stop(); holdClock.Stop(); lastHoldMs = elapsed;
                 if (down && elapsed >= HoldMs) ChooseApp(); else ShortCallPress();
             }
+        }
+        private void BeginScreenPress() {
+            if (choosing || screenHoldTimer.Enabled) return;
+            screenHoldClock.Restart();
+            if ((GetAsyncKeyState(0x85) & 0x8000) == 0) {
+                lastScreenHoldMs=0; screenHoldClock.Stop(); ScreenAction(false); return;
+            }
+            screenHoldTimer.Start();
+        }
+        private void CheckScreenHold() {
+            bool down=(GetAsyncKeyState(0x85) & 0x8000)!=0;
+            long elapsed=screenHoldClock.ElapsedMilliseconds;
+            if (!down || elapsed>=HoldMs) {
+                screenHoldTimer.Stop(); screenHoldClock.Stop(); lastScreenHoldMs=elapsed;
+                ScreenAction(down && elapsed>=HoldMs);
+            }
+        }
+        private void ScreenAction(bool video) {
+            if(IsWhatsAppSelected() || IsWhatsAppChromeSelected()) StartWhatsAppAction(video?"video":"share");
+            else { last=(video?"Video call":"Screen sharing")+" is not yet supported for the assigned app."; Notify("Screen key",last); }
         }
         private void ShortCallPress() {
             if (selected == null) { ChooseApp(); return; }
@@ -454,7 +483,7 @@ namespace BigXPT {
             public UIA.AutomationElement Element; public IntPtr Window; public string Name;
             public ControlMatch(UIA.AutomationElement element,IntPtr window,string name) { Element=element; Window=window; Name=name; }
         }
-        private static List<ControlMatch> FindControls(List<IntPtr> windows, string[] names, bool web = false, bool originOnly = false) {
+        private static List<ControlMatch> FindControls(List<IntPtr> windows, string[] names, bool web = false, bool originOnly = false, bool menuControls = false, bool expand = false) {
             List<ControlMatch> result=new List<ControlMatch>();
             List<UIA.Condition> conditions=new List<UIA.Condition>();
             foreach(string n in names) conditions.Add(new UIA.PropertyCondition(UIA.AutomationElement.NameProperty,n,UIA.PropertyConditionFlags.IgnoreCase));
@@ -471,7 +500,8 @@ namespace BigXPT {
                         object pattern;
                         if(web) {
                             // Call actions in web apps must be explicit, invokable buttons.
-                            if(type==UIA.ControlType.Button && e.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern)) result.Add(new ControlMatch(e,h,e.Current.Name));
+                            if((type==UIA.ControlType.Button || (menuControls && type==UIA.ControlType.MenuItem)) &&
+                                (e.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern) || (expand && e.TryGetCurrentPattern(UIA.ExpandCollapsePattern.Pattern,out pattern)))) result.Add(new ControlMatch(e,h,e.Current.Name));
                             continue;
                         }
                         if(e.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern)||e.TryGetCurrentPattern(UIA.SelectionItemPattern.Pattern,out pattern)||e.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out pattern)) result.Add(new ControlMatch(e,h,e.Current.Name));
@@ -480,7 +510,7 @@ namespace BigXPT {
             }
             return result;
         }
-        private static string InvokeOnlyUnique(List<ControlMatch> matches, bool web = false, bool originOnly = false) {
+        private static string InvokeOnlyUnique(List<ControlMatch> matches, bool web = false, bool originOnly = false, bool menuControls = false, bool expand = false) {
             if(matches.Count==0) return null;
             if(matches.Count!=1) return "Multiple matching controls; no action taken.";
             ControlMatch m=matches[0]; object pattern;
@@ -497,8 +527,14 @@ namespace BigXPT {
                 }
                 if(!inside) return "Web control no longer belongs to the verified WhatsApp document.";
             }
-            if(web && (!m.Element.Current.IsEnabled || m.Element.Current.IsOffscreen || m.Element.Current.ControlType!=UIA.ControlType.Button || !NameIs(m.Element.Current.Name,m.Name))) return "Web control changed; no action taken.";
-            if(m.Element.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern)) ((UIA.InvokePattern)pattern).Invoke();
+            if(web && (!m.Element.Current.IsEnabled || m.Element.Current.IsOffscreen ||
+                (m.Element.Current.ControlType!=UIA.ControlType.Button && !(menuControls && m.Element.Current.ControlType==UIA.ControlType.MenuItem)) || !NameIs(m.Element.Current.Name,m.Name))) return "Web control changed; no action taken.";
+            if(expand && m.Element.TryGetCurrentPattern(UIA.ExpandCollapsePattern.Pattern,out pattern)) {
+                UIA.ExpandCollapsePattern exp=(UIA.ExpandCollapsePattern)pattern;
+                if(exp.Current.ExpandCollapseState==UIA.ExpandCollapseState.Collapsed) exp.Expand();
+                else if(exp.Current.ExpandCollapseState!=UIA.ExpandCollapseState.Expanded) return "Call menu cannot be expanded.";
+            }
+            else if(m.Element.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern)) ((UIA.InvokePattern)pattern).Invoke();
             else if(web) return "Web control no longer supports invocation.";
             else if(m.Element.TryGetCurrentPattern(UIA.SelectionItemPattern.Pattern,out pattern)) ((UIA.SelectionItemPattern)pattern).Select();
             else if(m.Element.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out pattern)) ((UIA.TogglePattern)pattern).Toggle();
@@ -550,18 +586,94 @@ namespace BigXPT {
             }
             return GetForegroundWindow()==h && !IsIconic(h);
         }
+        private static readonly string[] ActiveEndLabels={"End call","Hang up","Hang up call","End voice call","End video call","End audio call","Cancel call"};
+        private static readonly string[] StartShareLabels={"Share screen","Share your screen","Screen share","Start sharing","Start screen sharing","Start sharing screen"};
+        private static readonly string[] StopShareLabels={"Stop sharing","Stop sharing screen","Stop screen sharing","Stop sharing your screen"};
+        private static readonly string[] CallMenuLabels={"More call options","Call options","More call controls","More controls","More options","More actions","More","Menu","Open menu","Call menu","More options for call"};
+        private static readonly string[] CameraOnLabels={"Turn on camera","Turn camera on","Enable camera","Start video","Turn on video","Enable video"};
+        private static readonly string[] CameraOffLabels={"Turn off camera","Turn camera off","Disable camera","Stop video","Turn off video","Disable video"};
+        private static bool IsWithin(UIA.AutomationElement element,UIA.AutomationElement ancestor) {
+            for(int i=0;i<100 && element!=null;i++) {
+                if(element.Equals(ancestor)) return true;
+                element=UIA.TreeWalker.RawViewWalker.GetParent(element);
+            }
+            return false;
+        }
+        private static List<ControlMatch> CallMenuNearEnd(List<IntPtr> windows,List<ControlMatch> ends) {
+            List<ControlMatch> empty=new List<ControlMatch>();
+            if(ends.Count!=1) return empty;
+            List<ControlMatch> menus=FindControls(windows,CallMenuLabels,true,true,true,true);
+            string status;
+            UIA.AutomationElement doc=ChromeWhatsAppDocument(ends[0].Window,out status);
+            if(doc==null) return empty;
+            UIA.AutomationElement parent=UIA.TreeWalker.RawViewWalker.GetParent(ends[0].Element);
+            // Restrict generic More/Menu controls to a nearby common call-toolbar ancestor.
+            // Do not climb into the document or try arbitrary page menus.
+            for(int depth=0;depth<5 && parent!=null && !parent.Equals(doc);depth++) {
+                if(!IsWithin(parent,doc)) break;
+                List<ControlMatch> near=new List<ControlMatch>();
+                foreach(ControlMatch m in menus) if(m.Window==ends[0].Window && IsWithin(m.Element,parent)) near.Add(m);
+                if(near.Count>0) return near;
+                parent=UIA.TreeWalker.RawViewWalker.GetParent(parent);
+            }
+            return empty;
+        }
+        private static string TryChromeShare(List<IntPtr> windows) {
+            // Always verify the actual HTTPS document for new screen/video actions.
+            if(windows.Count!=1) return "Need one verified WhatsApp window; use the diagnostic.";
+            string status;
+            if(ChromeWhatsAppDocument(windows[0],out status)==null) return "WhatsApp HTTPS document not verified.";
+            string result=InvokeOnlyUnique(FindControls(windows,StopShareLabels,true,true,true),true,true,true);
+            if(result!=null) return result;
+            List<ControlMatch> ends=FindControls(windows,ActiveEndLabels,true,true);
+            if(ends.Count!=1) return "No unique active call control. Start a call first, or use the diagnostic.";
+            result=InvokeOnlyUnique(FindControls(windows,StartShareLabels,true,true,true),true,true,true);
+            if(result!=null) return result;
+            List<ControlMatch> menus=CallMenuNearEnd(windows,ends);
+            if(menus.Count==0) return "Call menu not recognised. Open the three-dot call menu manually and run the WhatsApp controls diagnostic.";
+            result=InvokeOnlyUnique(menus,true,true,true,true);
+            if(result==null || !result.StartsWith("Requested WhatsApp control:",StringComparison.Ordinal)) return result??"Call menu not available.";
+            // Only wait after the explicit key press; never choose a screen or confirm sharing.
+            for(int i=0;i<6;i++) {
+                Thread.Sleep(150);
+                if(FindControls(windows,ActiveEndLabels,true,true).Count!=1) return "Call state changed; screen sharing not requested.";
+                result=InvokeOnlyUnique(FindControls(windows,StopShareLabels,true,true,true),true,true,true);
+                if(result!=null) return result;
+                result=InvokeOnlyUnique(FindControls(windows,StartShareLabels,true,true,true),true,true,true);
+                if(result!=null) return result;
+            }
+            return "Call menu opened, but no invokable Share screen control was found. Run the diagnostic with the menu open.";
+        }
+        private static string TryVideo(List<IntPtr> windows,bool web) {
+            if(windows.Count!=1) return "Need one verified WhatsApp window for video.";
+            if(web) { string status; if(ChromeWhatsAppDocument(windows[0],out status)==null) return "WhatsApp HTTPS document not verified."; }
+            // An incoming call belongs to Answer/End, not the video shortcut.
+            if(FindControls(windows,WebAnswerLabels,web,web).Count>0 ||
+               FindControls(windows,new string[]{"Accept","Decline"},web,web).Count>0) return "Incoming call: use the Answer or End key first.";
+            List<ControlMatch> ends=FindControls(windows,ActiveEndLabels,web,web);
+            if(ends.Count>1) return "Multiple call controls; no video action taken.";
+            if(ends.Count==1) {
+                if(FindControls(windows,CameraOffLabels,web,web).Count==1) return "WhatsApp camera already on.";
+                string camera=InvokeOnlyUnique(FindControls(windows,CameraOnLabels,web,web),web,web);
+                return camera??"Camera-on control not recognised during this call. Use the diagnostic.";
+            }
+            // A deliberate long press may start video calling the currently selected chat.
+            // Never choose a contact or invoke a generic call control.
+            string result=InvokeOnlyUnique(FindControls(windows,new string[]{"Video call","Start video call"},web,web),web,web);
+            return result??"No unique enabled Video call button. Open the intended WhatsApp chat first.";
+        }
         private static string DescribeWhatsApp(List<IntPtr> windows) {
             StringBuilder b=new StringBuilder("WhatsApp diagnostic (no chats or contact names intentionally collected)\r\nWindows found: "+windows.Count+"\r\n");
             foreach(IntPtr h in windows) {
                 b.AppendLine("Process: "+WindowProcess(h));
                 try {
                     UIA.AutomationElement root=UIA.AutomationElement.FromHandle(h);
-                    UIA.Condition c=new UIA.OrCondition(new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Button),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.TabItem),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.MenuItem),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.ListItem));
+                    UIA.Condition c=new UIA.OrCondition(new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Button),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.TabItem),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.MenuItem),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.ListItem),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Custom),new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Hyperlink));
                     foreach(UIA.AutomationElement e in root.FindAll(UIA.TreeScope.Descendants,c)) {
                         string n=e.Current.Name??"";
                         // Output only short, common control-like labels; avoid arbitrary chat names.
-                        if(n.Length>60 || (!NameIs(n,WebAnswerLabels) && !NameIs(n,WebEndLabels) && !NameIs(n,"Calls","Call","Answer","Accept","Decline","Reject","End call","Hang up","Answer call","Accept call","Decline call","Reject call","Share screen","Screen share","Screen sharing","Stop sharing","Stop sharing screen","Start screen sharing","Stop screen sharing","Turn on camera","Turn off camera","Camera","Video","Voice call","Video call","Accept voice call","Accept video call","Answer voice call","Answer video call","Decline voice call","Decline video call","End voice call","End video call"))) continue;
-                        object q; b.AppendLine(n+" | "+e.Current.ControlType.ProgrammaticName+" | enabled="+e.Current.IsEnabled+" | offscreen="+e.Current.IsOffscreen+" | invoke="+e.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out q));
+                        if(n.Length>60 || (!NameIs(n,WebAnswerLabels) && !NameIs(n,WebEndLabels) && !NameIs(n,StartShareLabels) && !NameIs(n,StopShareLabels) && !NameIs(n,CallMenuLabels) && !NameIs(n,CameraOnLabels) && !NameIs(n,CameraOffLabels) && !NameIs(n,"Start video call","Calls","Call","Answer","Accept","Decline","Reject","End call","Hang up","Answer call","Accept call","Decline call","Reject call","Share screen","Screen share","Screen sharing","Stop sharing","Stop sharing screen","Start screen sharing","Stop screen sharing","Turn on camera","Turn off camera","Camera","Video","Voice call","Video call","Accept voice call","Accept video call","Answer voice call","Answer video call","Decline voice call","Decline video call","End voice call","End video call"))) continue;
+                        object q; b.AppendLine(n+" | "+e.Current.ControlType.ProgrammaticName+" | enabled="+e.Current.IsEnabled+" | offscreen="+e.Current.IsOffscreen+" | invoke="+e.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out q)+" | expand="+e.TryGetCurrentPattern(UIA.ExpandCollapsePattern.Pattern,out q));
                     }
                 } catch(Exception e) { b.AppendLine("Inspection: "+e.GetType().Name); }
             }
@@ -572,7 +684,7 @@ namespace BigXPT {
             else { ProcessStartInfo i=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\"shell:AppsFolder\\"+app.Target+"\""); i.UseShellExecute=true; using(Process p=Process.Start(i)) {} }
         }
         private void StartWhatsAppAction(string action) {
-            if(automationBusy) return;
+            if(automationBusy) { if(action=="diagnostic") Notify("WhatsApp","Another action is still running; run the diagnostic again."); return; }
             automationBusy=true;
             AppChoice app=selected;
             bool web=IsWhatsAppChromeSelected();
@@ -586,6 +698,18 @@ namespace BigXPT {
                     List<IntPtr> windows=web?ChromeWhatsAppWindows(app,shortcutToken):WhatsAppWindows();
                     if(action=="diagnostic") {
                         result=(web?"Mode: Chrome WhatsApp web app\r\nSelected app identity available: "+HasChromeSelectedIdentity(app,shortcutToken)+"\r\nVerification mode: "+(originOnly?"WhatsApp HTTPS document origin (not profile-specific)":"Selected app ID")+"\r\nChrome windows with WhatsApp in title (title alone not trusted): "+ChromeWhatsAppTitleCandidates()+"\r\n"+DescribeChromeOriginCandidates():"Mode: native WhatsApp\r\n")+DescribeWhatsApp(windows);
+                    }
+                    else if((web && action=="share") || action=="video") {
+                        if(windows.Count!=1) result="Need one verified WhatsApp window. Open WhatsApp and retry.";
+                        else {
+                            bool active=web?ActivateChromeWhatsApp(windows[0]):(bool)dispatcher.Invoke(new Func<bool>(delegate {return Activate(windows[0]);}));
+                            if(!active) result="Windows did not allow WhatsApp foreground activation; bring it forward manually and retry.";
+                            else {
+                                Thread.Sleep(150);
+                                windows=web?ChromeWhatsAppWindows(app,shortcutToken):WhatsAppWindows();
+                                result=action=="share"?TryChromeShare(windows):TryVideo(windows,web);
+                            }
+                        }
                     }
                     else if(web && (action=="answer" || action=="end")) {
                         bool answer=action=="answer";
@@ -978,6 +1102,10 @@ namespace BigXPT {
             cleaned = true;
             holdTimer.Stop();
             holdTimer.Dispose();
+            screenHoldTimer.Stop();
+            screenHoldTimer.Dispose();
+            diagnosticTimer.Stop();
+            diagnosticTimer.Dispose();
             if (hotkeys != null) hotkeys.Dispose();
             dispatcher.Dispose();
             tray.Visible = false;

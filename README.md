@@ -1,4 +1,4 @@
-# BigXPT Collaboration Keys 0.7.6 — integration test (unsigned)
+# BigXPT Collaboration Keys 0.7.7 — integration test (unsigned)
 
 Based on the working C# 0.7 source. No Rust migration in this version.
 
@@ -12,11 +12,11 @@ For a conventional per-user installer, install Inno Setup 6/7 first and run inst
 
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Installer
 
-Output: dist\BigXPT-Setup-0.7.6.exe. Same installer AppId, saved selection, icon and startup toggle; a redesigned DPI-scaled picker with a 500 ms hold threshold. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
+Output: dist\BigXPT-Setup-0.7.7.exe. Same installer AppId, saved selection, icon and startup toggle; a redesigned DPI-scaled picker with a 500 ms hold threshold. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
 
 ## Changes
 - Calendar: checks visible browser windows for a Google Calendar title; restores/activates matching window instead of launching again. Five-second launch guard covers startup delay. This is a title heuristic, not full browser tab discovery; a hidden tab, different title or slow launch may defeat it. Physical Calendar key toggles: opens when closed, restores or activates a background window, and requests normal close (WM_CLOSE) when a matching foreground Chromium PWA window has an app-specific _crx_ AppUserModelID. If that identity is unavailable or the window is an ordinary browser, it minimises instead of closing unrelated tabs. The tray Open Google Calendar command remains open/activate only. No process termination, extra timer or background monitoring.
-- Screen key: no longer opens DisplaySwitch/Windows Project. Experimental WhatsApp screen-sharing control. Starting sharing may show the application's native picker; user must choose what to share. No webcam toggle or automatic screen selection.
+- Screen key: no longer opens DisplaySwitch/Windows Project. Short press: experimental WhatsApp screen sharing. Long press (500 ms): video call in the selected chat, or camera on during an active call. Starting sharing may show the browser/application picker; user must choose what to share. No automatic screen selection.
 - Call key: for native WhatsApp, tries to answer using an exact, visible, enabled accessible control; otherwise opens/activates WhatsApp and tries the Calls control. If app is starting, tries for up to about four seconds on demand. Does not place a call automatically.
 - End key: tries an exact active/incoming call control; declines if a recognised incoming call is exposed. No blind keystrokes, clicks or closing the app. Multiple matches or missing controls produce a notification, not an arbitrary action. Other apps retain launch-only support, except the selected Chrome WhatsApp PWA in the experimental test below.
 - UI Automation executes on a separate MTA worker created only by a key press or diagnostic request. No idle UI Automation polling. 500 ms long press still depends on firmware.
@@ -29,7 +29,7 @@ Output: dist\BigXPT-Setup-0.7.6.exe. Same installer AppId, saved selection, icon
 5. Status / key counts shows last action and on-demand memory/CPU snapshot.
 
 ## Limitations
-Windows compilation and runtime have not been tested for 0.7.6. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end only, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
+Windows compilation and runtime have not been tested for 0.7.7. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end/share/video, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
 
 ## v0.7.3 — Chrome WhatsApp PWA call-control experiment
 - A short Call press and End now route to experimental Chrome WhatsApp automation when Chrome web app is the saved WhatsApp choice. Screen sharing remains native-only. Other apps and Calendar behavior are unchanged.
@@ -59,3 +59,10 @@ Windows compilation and runtime have not been tested for 0.7.6. Accessible contr
 - No notification on normal foreground-only Call press; inspect Status / key counts for the last action. Foreground failures are reported. If a minimized Chrome app does not expose a verifiable document, restore it manually and retest.
 - Retain 500 ms hold and v0.7.5 picker, Calendar, native WhatsApp, saved preference and installer identity. Windows compilation and live integration remain untested here.
 - Test idle foreground from another app, minimized restore, incoming Accept, incoming Decline, active End, outgoing cancellation and 500 ms picker; use a consenting caller. If any fail, share Status / key counts and the diagnostic captured in the relevant call state.
+
+## v0.7.7 — screen sharing and video key
+- Ctrl+Alt+F22 short press requests start/stop sharing for selected native WhatsApp or Chrome WhatsApp Web; hold for 500 ms requests video call or camera on during an active call. Independent on-demand timer; no action on release after a long press. Firmware pulse-only keys cannot register holds. Tray commands also allow testing either action.
+- Chrome: require a unique verified HTTPS WhatsApp document, bring to foreground, look for explicit enabled visible sharing buttons or menu items with Invoke. If hidden, require one recognised active End control and search for a named, invokable or expandable call menu near that control. Expand/invoke once and retry the exact share/stop control for up to about 900 ms. No blind clicks, no generic menu selection, no automatic browser screen selection.
+- Long press may initiate an outgoing video call to the currently selected chat if there is exactly one enabled Video call control; open the intended chat first. During a recognised call, only explicit camera-on labels are used; camera-on is not a toggle-off action. Incoming call controls take priority; use Answer/End. No automatic contact selection or launch when WhatsApp is closed for these new actions.
+- Diagnostic now includes known menu, sharing and camera labels and ExpandCollapse support. If a hidden menu is not recognised, select tray > WhatsApp diagnostic (5-second delay), then open the three-dot call menu within five seconds to capture it while visible. If clicking the Share screen menu item itself does not open Chrome's picker, troubleshoot WhatsApp/browser separately; BigXPT does not bypass permissions or share content.
+- Existing v0.7.6 Answer/End logic, picker, Calendar, and installer identity preserved. Test compilation, short/long hold counts, menu open, share chooser and cancel, manual share and stop, camera on, outgoing video in an intended test chat, and Answer/End regression on Windows. Not compiled or live-tested here. Existing UIA calls have no hard timeout.
