@@ -1,17 +1,17 @@
-# On-demand idle measurement only. Run with BigXPT running and no dialogs or key presses.
+# On-demand idle measurement only. Run with CollabKeys running and no dialogs or key presses.
 [CmdletBinding()]
 param([ValidateRange(5,600)][int]$Seconds = 30)
 $ErrorActionPreference = 'Stop'
-$p = @(Get-Process -Name 'BigXPT-Collaboration-Keys' -ErrorAction SilentlyContinue)
-if ($p.Count -ne 1) { throw 'Start exactly one BigXPT instance before measuring.' }
+$p = @(Get-Process -Name 'CollabKeys' -ErrorAction SilentlyContinue)
+if ($p.Count -ne 1) { throw 'Start exactly one CollabKeys instance before measuring.' }
 $p = $p[0]
 $p.Refresh()
 $cpuStart = $p.TotalProcessorTime.TotalSeconds
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
-Write-Host "Measuring BigXPT idle for $Seconds seconds. Leave its keys and dialogs untouched."
+Write-Host "Measuring CollabKeys idle for $Seconds seconds. Leave its keys and dialogs untouched."
 Start-Sleep -Seconds $Seconds
 $p.Refresh()
-if ($p.HasExited) { throw 'BigXPT exited during measurement.' }
+if ($p.HasExited) { throw 'CollabKeys exited during measurement.' }
 $clock.Stop()
 $delta = $p.TotalProcessorTime.TotalSeconds - $cpuStart
 [pscustomobject]@{

@@ -1,7 +1,3 @@
-# Repository and publishing notes
+# Repository notes
 
-This repository reconstructs development history from the supplied source archives, not original Git commits. `main` contains the C# line through v0.7.9; `rust-beta` branches from that baseline and contains the uncompiled Rust migration. Historical snapshots are tagged. Commit identity is a generic source-import placeholder, not an assertion of original authorship. No remote is configured.
-
-The latest C# snapshot is the user's current reference; the Rust beta is not a verified replacement. See the branch-specific README for build instructions and limitations. No binaries, personal settings, credentials or user diagnostics are intentionally included. No source licence was supplied; none has been invented. Keep the repository private until ownership, licensing and intended distribution have been reviewed.
-
-To build either edition, use the instructions in README.md on the relevant branch. Preserve Cargo.lock once the Rust build creates it.
+The C# development history is reconstructed from supplied source snapshots, not original Git commits. Tags v0.7.2–v0.7.9 preserve those original branded versions. The CollabKeys rebrand is v0.7.10. Commit identity is a generic source-import placeholder, not a claim of authorship. This archive contains only the `main` branch and C# tags. No remote is configured. No source licence was supplied; keep private pending a licensing decision. Build outputs, personal preferences and diagnostic logs are excluded.

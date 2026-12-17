@@ -11,21 +11,21 @@ using System.Windows.Forms;
 using UIA = System.Windows.Automation;
 using System.Text;
 
-[assembly: AssemblyTitle("BigXPT Collaboration Keys")]
-[assembly: AssemblyProduct("BigXPT Collaboration Keys")]
+[assembly: AssemblyTitle("CollabKeys")]
+[assembly: AssemblyProduct("CollabKeys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.9.0")]
-[assembly: AssemblyFileVersion("0.7.9.0")]
+[assembly: AssemblyVersion("0.7.10.0")]
+[assembly: AssemblyFileVersion("0.7.10.0")]
 
-namespace BigXPT {
+namespace CollabKeys {
     internal static class Program {
         [STAThread]
         private static void Main() {
             bool first;
             using (Mutex instance = new Mutex(true, @"Local\BigXPT.CollaborationKeys", out first)) {
                 if (!first) {
-                    MessageBox.Show("BigXPT is already running. Check the notification area (system tray).", "BigXPT Collaboration Keys");
+                    MessageBox.Show("CollabKeys is already running. Check the notification area (system tray).", "CollabKeys");
                     return;
                 }
                 Application.EnableVisualStyles();
@@ -51,7 +51,7 @@ namespace BigXPT {
         internal HotkeyWindow(Action<int> action) {
             onKey = action;
             CreateParams cp = new CreateParams();
-            cp.Caption = "BigXPT Collaboration Keys Hotkey Window";
+            cp.Caption = "CollabKeys Hotkey Window";
             cp.Parent = new IntPtr(-3); // HWND_MESSAGE, invisible message-only window
             CreateHandle(cp);
             Register(1, MOD_CONTROL | MOD_ALT, 0x7C, "Calendar: Ctrl+Alt+F13");
@@ -135,9 +135,9 @@ namespace BigXPT {
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "BigXPT Collaboration Keys v0.7.9";
+            tray.Text = "CollabKeys v0.7.10";
             menu = new ContextMenuStrip();
-            menu.Items.Add("BigXPT Collaboration Keys v0.7.9").Enabled = false;
+            menu.Items.Add("CollabKeys v0.7.10").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -178,17 +178,17 @@ namespace BigXPT {
             } catch (Exception e) { Notify("Startup failed", e.Message); }
         }
         private void Notify(string title, string text) {
-            tray.ShowBalloonTip(3000, "BigXPT - " + title, text, ToolTipIcon.Info);
+            tray.ShowBalloonTip(3000, "CollabKeys - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "BigXPT Collaboration Keys v0.7.9\n\n";
+            string text = "CollabKeys v0.7.10\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
             text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nScreen key mode: " + (screenCameraMode ? "Camera on / off" : "Share / stop sharing") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nLast screen-key hold: " + lastScreenHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms; Screen settings hold requires a sustained F22 signal.";
             // On-demand diagnostic snapshot, not a background performance monitor.
             using (Process self = Process.GetCurrentProcess()) {
                 text += String.Format("\n\nWorking set: {0:F1} MiB | Private bytes: {1:F1} MiB\nTotal CPU time: {2:F3} seconds (cumulative, not idle CPU %).", self.WorkingSet64 / 1048576.0, self.PrivateMemorySize64 / 1048576.0, self.TotalProcessorTime.TotalSeconds);
             }
-            MessageBox.Show(text, "BigXPT status", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(text, "CollabKeys status", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         private void RunAction(int id, bool fromHotkey) {
             if (fromHotkey) counts[id-1]++;
@@ -857,7 +857,7 @@ namespace BigXPT {
                 } catch(Exception e) { result="WhatsApp automation failed: "+e.Message; }
                 try { dispatcher.BeginInvoke((Action)delegate {
                     automationBusy=false; last=result;
-                    if(action=="diagnostic") { try { Clipboard.SetText(result); } catch(Exception) {} MessageBox.Show(result+"\r\n\r\nDiagnostic copied if clipboard was available.","BigXPT WhatsApp diagnostic"); }
+                    if(action=="diagnostic") { try { Clipboard.SetText(result); } catch(Exception) {} MessageBox.Show(result+"\r\n\r\nDiagnostic copied if clipboard was available.","CollabKeys WhatsApp diagnostic"); }
                     else if(!result.StartsWith("Requested WhatsApp control:",StringComparison.Ordinal) && result!="WhatsApp foreground; no recognised incoming call control.") Notify("WhatsApp",result);
                 }); } catch(InvalidOperationException) {}
             });
@@ -991,7 +991,7 @@ namespace BigXPT {
                 Color bg=RGB(15,19,28), panel=RGB(24,31,44), muted=RGB(159,174,194), white=RGB(239,245,255), accent=RGB(99,163,255), selectedBg=RGB(30,52,82);
                 Rectangle work=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
                 using(Form form=new Form()) {
-                    form.Text="BigXPT | Screen key"; form.StartPosition=FormStartPosition.Manual;
+                    form.Text="CollabKeys | Screen key"; form.StartPosition=FormStartPosition.Manual;
                     form.FormBorderStyle=FormBorderStyle.Sizable; form.MaximizeBox=true; form.MinimizeBox=true;
                     form.SizeGripStyle=SizeGripStyle.Show;
                     form.Icon=brandIcon; form.AutoScaleMode=AutoScaleMode.None; form.BackColor=bg; form.ForeColor=white;
@@ -1019,7 +1019,7 @@ namespace BigXPT {
                         Panel viewport=new Panel();viewport.Dock=DockStyle.Fill;viewport.AutoScroll=true;viewport.Margin=Padding.Empty;viewport.BackColor=bg;
                         TableLayoutPanel layout=new TableLayoutPanel();layout.Location=Point.Empty;layout.AutoSize=false;layout.Padding=new Padding(pad,px(16),pad,px(12));
                         layout.ColumnCount=1;layout.RowCount=0;layout.GrowStyle=TableLayoutPanelGrowStyle.AddRows;layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));layout.BackColor=bg;
-                        Label brand=PickerLabel("BIGXPT  /  COLLABORATION KEYS",small,accent,1,px(5));
+                        Label brand=PickerLabel("COLLABKEYS  /  BY BIGXPT",small,accent,1,px(5));
                         Label title=PickerLabel("Screen key action",headline,white,1,px(4));
                         Label intro=PickerLabel("Choose what a short press should do during a call.",regular,muted,1,px(12));
                         Label current=PickerLabel("CURRENT SETTING  /  "+(screenCameraMode?"Camera on / off":"Share / stop sharing"),small,accent,1,px(10));
@@ -1095,7 +1095,7 @@ namespace BigXPT {
                 Color bg=RGB(15,19,28), panel=RGB(24,31,44), muted=RGB(159,174,194), white=RGB(239,245,255), accent=RGB(99,163,255), selectedBg=RGB(30,52,82);
                 Rectangle work=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
                 using(Form form=new Form()) {
-                    form.Text="BigXPT | Calling app"; form.StartPosition=FormStartPosition.Manual;
+                    form.Text="CollabKeys | Calling app"; form.StartPosition=FormStartPosition.Manual;
                     form.FormBorderStyle=FormBorderStyle.Sizable; form.MaximizeBox=false; form.MinimizeBox=false;
                     form.Icon=brandIcon; form.AutoScaleMode=AutoScaleMode.None;
                     form.BackColor=bg; form.ForeColor=white;
@@ -1122,7 +1122,7 @@ namespace BigXPT {
                         TableLayoutPanel layout=new TableLayoutPanel(); layout.Dock=DockStyle.Fill; layout.Padding=new Padding(pad,px(14),pad,px(16));
                         layout.ColumnCount=1; layout.RowCount=0; layout.GrowStyle=TableLayoutPanelGrowStyle.AddRows;
                         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); layout.BackColor=bg;
-                        Label brand=PickerLabel("BIGXPT  /  COLLABORATION KEYS",small,accent,px(22),0);
+                        Label brand=PickerLabel("COLLABKEYS  /  BY BIGXPT",small,accent,px(22),0);
                         Label title=PickerLabel("Choose your calling app",headline,white,px(38),0);
                         Label sub=PickerLabel("Select the app your Call key should open.",regular,muted,px(27),px(5));
                         Label current=PickerLabel(selected==null?"CURRENT DEFAULT  /  Not assigned":"CURRENT DEFAULT  /  "+selected.Name,small,accent,px(32),px(5));
