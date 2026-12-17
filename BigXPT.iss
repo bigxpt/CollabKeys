@@ -2,7 +2,7 @@
 [Setup]
 AppId=BigXPT.CollaborationKeys
 AppName=BigXPT Collaboration Keys
-AppVersion=0.7.5
+AppVersion=0.7.6
 AppPublisher=BigXPT
 DefaultDirName={localappdata}\Programs\BigXPT Collaboration Keys
 DefaultGroupName=BigXPT Collaboration Keys
@@ -11,7 +11,7 @@ PrivilegesRequired=lowest
 AppMutex=Local\BigXPT.CollaborationKeys
 MinVersion=10.0
 OutputDir=dist
-OutputBaseFilename=BigXPT-Setup-0.7.5
+OutputBaseFilename=BigXPT-Setup-0.7.6
 SetupIconFile=BigXPT.ico
 UninstallDisplayIcon={app}\BigXPT-Collaboration-Keys.exe
 WizardStyle=modern
@@ -20,7 +20,7 @@ SolidCompression=yes
 Uninstallable=yes
 CloseApplications=no
 RestartApplications=no
-VersionInfoVersion=0.7.5.0
+VersionInfoVersion=0.7.6.0
 VersionInfoCompany=BigXPT
 VersionInfoDescription=BigXPT Collaboration Keys Setup
 

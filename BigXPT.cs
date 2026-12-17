@@ -15,8 +15,8 @@ using System.Text;
 [assembly: AssemblyProduct("BigXPT Collaboration Keys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.5.0")]
-[assembly: AssemblyFileVersion("0.7.5.0")]
+[assembly: AssemblyVersion("0.7.6.0")]
+[assembly: AssemblyFileVersion("0.7.6.0")]
 
 namespace BigXPT {
     internal static class Program {
@@ -121,9 +121,9 @@ namespace BigXPT {
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "BigXPT Collaboration Keys v0.7.5";
+            tray.Text = "BigXPT Collaboration Keys v0.7.6";
             menu = new ContextMenuStrip();
-            menu.Items.Add("BigXPT Collaboration Keys v0.7.5").Enabled = false;
+            menu.Items.Add("BigXPT Collaboration Keys v0.7.6").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -165,7 +165,7 @@ namespace BigXPT {
             tray.ShowBalloonTip(3000, "BigXPT - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "BigXPT Collaboration Keys v0.7.5\n\n";
+            string text = "BigXPT Collaboration Keys v0.7.6\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
             text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms.";
             // On-demand diagnostic snapshot, not a background performance monitor.
@@ -523,7 +523,32 @@ namespace BigXPT {
             // A shortcut with no profile-specific shell identity can match several profiles.
             // Require one window until the actual PWA/popup behavior is validated.
             if(windows.Count>1) return "Multiple matching Chrome WhatsApp windows; no action taken. Close extra app windows and retry.";
-            return InvokeOnlyUnique(FindControls(windows,answer?WebAnswerLabels:WebEndLabels,true,originOnly),true,originOnly);
+            string result=InvokeOnlyUnique(FindControls(windows,answer?WebAnswerLabels:WebEndLabels,true,originOnly),true,originOnly);
+            if(result!=null || windows.Count!=1) return result;
+            // WhatsApp Web currently exposes incoming call buttons as Accept / Decline.
+            // Only consider these generic names as a unique pair inside a verified
+            // WhatsApp HTTPS document, even when an app ID is available.
+            List<ControlMatch> accepts=FindControls(windows,new string[]{"Accept"},true,true);
+            List<ControlMatch> declines=FindControls(windows,new string[]{"Decline"},true,true);
+            if(accepts.Count==0 || declines.Count==0) return null;
+            if(accepts.Count!=1 || declines.Count!=1) return "Multiple incoming-call pair controls; no action taken.";
+            return InvokeOnlyUnique(answer?accepts:declines,true,true);
+        }
+        private bool ActivateChromeWhatsApp(IntPtr h) {
+            // Run activation on the same UI thread that receives the physical hotkey.
+            // Give asynchronous restore a short opportunity to complete. No idle polling,
+            // forced input, permanent topmost state or keyboard simulation.
+            for(int i=0;i<3;i++) {
+                bool active=(bool)dispatcher.Invoke(new Func<bool>(delegate {
+                    if(!IsWindowVisible(h) || !NameIs(WindowProcess(h),"chrome")) return false;
+                    if(IsIconic(h)) ShowWindowAsync(h,9);
+                    if(GetForegroundWindow()!=h) SetForegroundWindow(h);
+                    return GetForegroundWindow()==h && !IsIconic(h);
+                }));
+                if(active) return true;
+                Thread.Sleep(75);
+            }
+            return GetForegroundWindow()==h && !IsIconic(h);
         }
         private static string DescribeWhatsApp(List<IntPtr> windows) {
             StringBuilder b=new StringBuilder("WhatsApp diagnostic (no chats or contact names intentionally collected)\r\nWindows found: "+windows.Count+"\r\n");
@@ -564,21 +589,34 @@ namespace BigXPT {
                     }
                     else if(web && (action=="answer" || action=="end")) {
                         bool answer=action=="answer";
-                        result=TryChromeCall(windows,answer,originOnly);
-                        if(result==null && windows.Count==0 && answer && mayLaunch && app!=null && (!originOnly || ChromeWhatsAppTitleCandidates()==0)) {
+                        if(windows.Count==0 && answer && mayLaunch && app!=null && (!originOnly || ChromeWhatsAppTitleCandidates()==0)) {
                             LaunchChoice(app);
                             for(int i=0;i<10 && windows.Count==0;i++) { Thread.Sleep(400); windows=ChromeWhatsAppWindows(app,shortcutToken); }
-                            result=TryChromeCall(windows,true,originOnly);
                         }
-                        if(result==null && windows.Count==1) {
-                            // Restore only the verified app; retry when its controls become visible.
+                        bool foreground=false;
+                        if(answer && windows.Count==1) {
+                            // Always bring the verified app forward on a short Call press,
+                            // whether or not there is an incoming call.
+                            foreground=ActivateChromeWhatsApp(windows[0]);
+                            Thread.Sleep(150);
+                            windows=ChromeWhatsAppWindows(app,shortcutToken);
+                        }
+                        result=TryChromeCall(windows,answer,originOnly);
+                        if(result==null && windows.Count==1 && !answer) {
+                            // Preserve the existing End-key retry for controls that are hidden.
                             Activate(windows[0]);
                             Thread.Sleep(250);
                             windows=ChromeWhatsAppWindows(app,shortcutToken);
-                            result=TryChromeCall(windows,answer,originOnly);
+                            result=TryChromeCall(windows,false,originOnly);
                         }
+                        if(answer && windows.Count==1 && !foreground) {
+                            // Retry only activation, never a successful call invocation.
+                            foreground=ActivateChromeWhatsApp(windows[0]);
+                        }
+                        if(answer && result!=null && result.StartsWith("Requested WhatsApp control:",StringComparison.Ordinal) && !foreground)
+                            result="Call control requested, but Windows did not allow foreground activation. "+result;
                         if(result==null) result=windows.Count==0?"Chrome WhatsApp window not verified. Use WhatsApp controls diagnostic; check document origin.":
-                            (answer?"WhatsApp opened or activated; no recognised incoming call button. Use the diagnostic during a call.":"No recognised end or decline button. Use the diagnostic during a call.");
+                            (answer?(foreground?"WhatsApp foreground; no recognised incoming call control.":"WhatsApp verified, but Windows did not allow foreground activation; no recognised incoming call control."):"No recognised end or decline button. Use the diagnostic during a call.");
                     }
                     else if(action=="answer") {
                         result=InvokeOnlyUnique(FindControls(windows,new string[]{"Answer call","Accept call","Answer voice call","Answer video call","Accept voice call","Accept video call"}));
@@ -608,7 +646,7 @@ namespace BigXPT {
                 try { dispatcher.BeginInvoke((Action)delegate {
                     automationBusy=false; last=result;
                     if(action=="diagnostic") { try { Clipboard.SetText(result); } catch(Exception) {} MessageBox.Show(result+"\r\n\r\nDiagnostic copied if clipboard was available.","BigXPT WhatsApp diagnostic"); }
-                    else if(!result.StartsWith("Requested WhatsApp control:",StringComparison.Ordinal)) Notify("WhatsApp",result);
+                    else if(!result.StartsWith("Requested WhatsApp control:",StringComparison.Ordinal) && result!="WhatsApp foreground; no recognised incoming call control.") Notify("WhatsApp",result);
                 }); } catch(InvalidOperationException) {}
             });
             worker.IsBackground=true; worker.SetApartmentState(ApartmentState.MTA); worker.Start();

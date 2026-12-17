@@ -1,4 +1,4 @@
-# BigXPT Collaboration Keys 0.7.5 — integration test (unsigned)
+# BigXPT Collaboration Keys 0.7.6 — integration test (unsigned)
 
 Based on the working C# 0.7 source. No Rust migration in this version.
 
@@ -12,7 +12,7 @@ For a conventional per-user installer, install Inno Setup 6/7 first and run inst
 
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Installer
 
-Output: dist\BigXPT-Setup-0.7.5.exe. Same installer AppId, saved selection, icon and startup toggle; a redesigned DPI-scaled picker with a 500 ms hold threshold. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
+Output: dist\BigXPT-Setup-0.7.6.exe. Same installer AppId, saved selection, icon and startup toggle; a redesigned DPI-scaled picker with a 500 ms hold threshold. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
 
 ## Changes
 - Calendar: checks visible browser windows for a Google Calendar title; restores/activates matching window instead of launching again. Five-second launch guard covers startup delay. This is a title heuristic, not full browser tab discovery; a hidden tab, different title or slow launch may defeat it. Physical Calendar key toggles: opens when closed, restores or activates a background window, and requests normal close (WM_CLOSE) when a matching foreground Chromium PWA window has an app-specific _crx_ AppUserModelID. If that identity is unavailable or the window is an ordinary browser, it minimises instead of closing unrelated tabs. The tray Open Google Calendar command remains open/activate only. No process termination, extra timer or background monitoring.
@@ -29,7 +29,7 @@ Output: dist\BigXPT-Setup-0.7.5.exe. Same installer AppId, saved selection, icon
 5. Status / key counts shows last action and on-demand memory/CPU snapshot.
 
 ## Limitations
-Windows compilation and runtime have not been tested for 0.7.5. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end only, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
+Windows compilation and runtime have not been tested for 0.7.6. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end only, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
 
 ## v0.7.3 — Chrome WhatsApp PWA call-control experiment
 - A short Call press and End now route to experimental Chrome WhatsApp automation when Chrome web app is the saved WhatsApp choice. Screen sharing remains native-only. Other apps and Calendar behavior are unchanged.
@@ -51,3 +51,11 @@ Windows compilation and runtime have not been tested for 0.7.5. Accessible contr
 - Uninstaller and obvious maintenance entries excluded from automatic discovery; distinct desktop and web app sources retained. Search, Browse, Enter, Escape and double-click selection are supported.
 - Existing v0.7.4 WhatsApp origin verification, native controls, calendar toggle, configuration and installer identity unchanged. This UI/hold update does not independently fix or verify WhatsApp call controls.
 - Test at Windows display scales 100%, 125%, 150% and 200%, including small monitors, multiple monitors, resize, activation from another app, short press and 0.5-second hold. Confirm the picker is not permanently always-on-top and no call is placed by a long hold. Windows build/runtime not verified in this environment.
+
+## v0.7.6 — Chrome WhatsApp foreground and incoming calls
+- A short Call press attempts to restore and activate the single verified Chrome WhatsApp window before inspecting call controls, including when idle or already in a call. The activation request is dispatched to the hotkey UI thread; short bounded retries check actual foreground and minimized state. Windows may deny activation. No synthetic keystrokes or permanent always-on-top changes.
+- Retain the explicit call labels and add a fallback for one enabled, visible, invokable Accept button paired with one matching Decline button in the same verified WhatsApp HTTPS document. Generic labels alone do not prove call state; test with an incoming call, as other WhatsApp prompts may use the same labels. Duplicate matches fail closed.
+- Existing explicit End/Hang up controls and their fallback activation remain unchanged. End can also request Decline for the paired incoming controls. An invocation request does not confirm call success.
+- No notification on normal foreground-only Call press; inspect Status / key counts for the last action. Foreground failures are reported. If a minimized Chrome app does not expose a verifiable document, restore it manually and retest.
+- Retain 500 ms hold and v0.7.5 picker, Calendar, native WhatsApp, saved preference and installer identity. Windows compilation and live integration remain untested here.
+- Test idle foreground from another app, minimized restore, incoming Accept, incoming Decline, active End, outgoing cancellation and 500 ms picker; use a consenting caller. If any fail, share Status / key counts and the diagnostic captured in the relevant call state.
