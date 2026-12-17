@@ -1,6 +1,6 @@
-# BigXPT Collaboration Keys 0.7.8 — integration test (unsigned)
+# BigXPT Collaboration Keys 0.7.9 — integration test (unsigned)
 
-Based on the working C# 0.7 source. No Rust migration in this version.
+Based on the working C# 0.7 source. No Rust migration in this version; retain the working event-driven C# implementation pending measurement.
 
 ## Build / install
 Exit any running BigXPT version from its tray icon first. Extract all files. In Windows PowerShell in this directory, review Build.ps1, then run:
@@ -12,7 +12,7 @@ For a conventional per-user installer, install Inno Setup 6/7 first and run inst
 
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build.ps1 -Installer
 
-Output: dist\BigXPT-Setup-0.7.8.exe. Same installer AppId, saved selection, icon and startup toggle; a redesigned DPI-scaled picker with a 500 ms hold threshold. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
+Output: dist\BigXPT-Setup-0.7.9.exe. Same installer AppId, saved selection, icon and startup toggle; a redesigned DPI-scaled picker with a 500 ms hold threshold. Exit old versions before building or installing. Windows .NET Framework 4.x compiler and WPF UI Automation assemblies are required for the local build.
 
 ## Changes
 - Calendar: checks visible browser windows for a Google Calendar title; restores/activates matching window instead of launching again. Five-second launch guard covers startup delay. This is a title heuristic, not full browser tab discovery; a hidden tab, different title or slow launch may defeat it. Physical Calendar key toggles: opens when closed, restores or activates a background window, and requests normal close (WM_CLOSE) when a matching foreground Chromium PWA window has an app-specific _crx_ AppUserModelID. If that identity is unavailable or the window is an ordinary browser, it minimises instead of closing unrelated tabs. The tray Open Google Calendar command remains open/activate only. No process termination, extra timer or background monitoring.
@@ -29,7 +29,7 @@ Output: dist\BigXPT-Setup-0.7.8.exe. Same installer AppId, saved selection, icon
 5. Status / key counts shows last action and on-demand memory/CPU snapshot.
 
 ## Limitations
-Windows compilation and runtime have not been tested for 0.7.8. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end/share/video, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
+Windows compilation and runtime have not been tested for 0.7.9. Accessible control names, visibility, foreground restrictions and process identity differ between WhatsApp versions and languages. Native Windows WhatsApp and experimental selected Chrome WhatsApp PWA answer/end/share/video, English labels; Edge, normal browser tabs and unidentified Chrome call popup windows are not integrated. An invocation request is not confirmation that the call or screen sharing state changed. Physical LEDs remain unsupported. No public-release or performance claims yet. This is an unsigned test build, not a production release.
 
 ## v0.7.3 — Chrome WhatsApp PWA call-control experiment
 - A short Call press and End now route to experimental Chrome WhatsApp automation when Chrome web app is the saved WhatsApp choice. Screen sharing remains native-only. Other apps and Calendar behavior are unchanged.
@@ -72,3 +72,9 @@ Windows compilation and runtime have not been tested for 0.7.8. Accessible contr
 - Short Call press attempts activation of the last verified Chrome WhatsApp handle early (same process ID and title candidate, activation only). Every control invocation still uses fresh verification. If foreground activation fails or the selected PWA document is not exposed, request the saved app shortcut once per five seconds, then reverify and retry incoming controls for a bounded interval. Chrome may open a second window; multiple matches are rejected. Windows may still deny activation. No simulated keyboard or pointer input, permanent topmost state or idle polling. Existing End invocation logic remains.
 - Diagnostic adds foreground/minimized and TogglePattern flags. To investigate sharing, run the 5-second delayed diagnostic during an active consenting test call, return to WhatsApp, and open the three-dot call menu. The idle diagnostic with two generic Menu entries does not establish which one is the call menu. If the actual Share screen menu itself fails when clicked manually, investigate browser permissions/WhatsApp separately; BigXPT cannot override the sharing picker.
 - Test idle activation, incoming Accept from behind another window and minimized, active End, both saved Screen modes, restart persistence, Cancel, long hold without any call, and DPI scaling. Windows compilation and runtime remain unverified here.
+
+## v0.7.9 — resizable Screen key settings
+- The Screen settings dialog uses a resizable border, maximize/minimize/restore, a minimum size, a scrollable body and a fixed footer. Row heights are measured from the actual fonts and available width at show/resize time. Text wraps instead of using ellipses; radio descriptions are clickable. Buttons use preferred sizes. The current saved action is displayed.
+- Both Screen modes, preference storage, 500 ms hold handling, foreground activation, Answer/End, Calendar, app picker and automation paths are unchanged from v0.7.8. No idle timer or background worker added.
+- Check normal, narrow, maximized and restored sizes at 100%, 125%, 150% and 200% Windows scaling. Test both radio choices, description clicks, Enter, Escape, Save, Cancel, restarting and all four keys. Windows build and visual/runtime tests are not available in the development sandbox.
+- Use Measure-BigXPT.ps1 from Windows PowerShell to measure idle CPU and working set/private bytes for the running process. No extra runtime dependency, no telemetry, and no performance claim without measurements.

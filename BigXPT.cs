@@ -15,8 +15,8 @@ using System.Text;
 [assembly: AssemblyProduct("BigXPT Collaboration Keys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.8.0")]
-[assembly: AssemblyFileVersion("0.7.8.0")]
+[assembly: AssemblyVersion("0.7.9.0")]
+[assembly: AssemblyFileVersion("0.7.9.0")]
 
 namespace BigXPT {
     internal static class Program {
@@ -135,9 +135,9 @@ namespace BigXPT {
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "BigXPT Collaboration Keys v0.7.8";
+            tray.Text = "BigXPT Collaboration Keys v0.7.9";
             menu = new ContextMenuStrip();
-            menu.Items.Add("BigXPT Collaboration Keys v0.7.8").Enabled = false;
+            menu.Items.Add("BigXPT Collaboration Keys v0.7.9").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -181,7 +181,7 @@ namespace BigXPT {
             tray.ShowBalloonTip(3000, "BigXPT - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "BigXPT Collaboration Keys v0.7.8\n\n";
+            string text = "BigXPT Collaboration Keys v0.7.9\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
             text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nScreen key mode: " + (screenCameraMode ? "Camera on / off" : "Share / stop sharing") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nLast screen-key hold: " + lastScreenHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms; Screen settings hold requires a sustained F22 signal.";
             // On-demand diagnostic snapshot, not a background performance monitor.
@@ -992,39 +992,93 @@ namespace BigXPT {
                 Rectangle work=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
                 using(Form form=new Form()) {
                     form.Text="BigXPT | Screen key"; form.StartPosition=FormStartPosition.Manual;
-                    form.FormBorderStyle=FormBorderStyle.FixedDialog; form.MaximizeBox=false; form.MinimizeBox=false;
+                    form.FormBorderStyle=FormBorderStyle.Sizable; form.MaximizeBox=true; form.MinimizeBox=true;
+                    form.SizeGripStyle=SizeGripStyle.Show;
                     form.Icon=brandIcon; form.AutoScaleMode=AutoScaleMode.None; form.BackColor=bg; form.ForeColor=white;
                     form.Location=work.Location;
                     float dpi; using(Graphics g=form.CreateGraphics()) dpi=g.DpiX;
-                    float scale=Math.Max(0.5f,Math.Min(Math.Max(1f,dpi/96f),Math.Min((work.Width-24f)/520f,(work.Height-50f)/400f)));
+                    float scale=Math.Max(1f,dpi/96f);
                     Func<int,int> px=delegate(int v){return Math.Max(1,(int)Math.Round(v*scale));};
-                    using(Font headline=new Font("Segoe UI",px(25),FontStyle.Bold,GraphicsUnit.Pixel))
-                    using(Font regular=new Font("Segoe UI",px(14),FontStyle.Regular,GraphicsUnit.Pixel))
-                    using(Font small=new Font("Segoe UI",px(12),FontStyle.Regular,GraphicsUnit.Pixel))
-                    using(Font nameFont=new Font("Segoe UI",px(16),FontStyle.Bold,GraphicsUnit.Pixel)) {
-                        form.Font=regular; form.ClientSize=new Size(px(490),px(340));
+                    // Use measured point-font text, rather than guessing a fixed row height.
+                    using(Font headline=new Font("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Point))
+                    using(Font regular=new Font("Segoe UI",10,FontStyle.Regular,GraphicsUnit.Point))
+                    using(Font small=new Font("Segoe UI",9,FontStyle.Regular,GraphicsUnit.Point))
+                    using(Font nameFont=new Font("Segoe UI",11,FontStyle.Bold,GraphicsUnit.Point))
+                    using(Font buttonFont=new Font("Segoe UI",10,FontStyle.Bold,GraphicsUnit.Point)) {
+                        form.Font=regular;
+                        int clientW=Math.Min(px(560),Math.Max(1,work.Width-px(24)));
+                        int clientH=Math.Min(px(440),Math.Max(1,work.Height-px(52)));
+                        form.ClientSize=new Size(clientW,clientH);
+                        int frameW=form.Width-clientW,frameH=form.Height-clientH;
+                        form.MinimumSize=new Size(Math.Min(form.Width,px(410)+frameW),Math.Min(form.Height,px(300)+frameH));
                         form.Location=new Point(work.Left+Math.Max(0,(work.Width-form.Width)/2),work.Top+Math.Max(0,(work.Height-form.Height)/2));
-                        TableLayoutPanel layout=new TableLayoutPanel(); layout.Dock=DockStyle.Fill; layout.Padding=new Padding(px(20),px(12),px(20),px(12));
+                        int pad=px(20);
+                        TableLayoutPanel outer=new TableLayoutPanel(); outer.Dock=DockStyle.Fill;outer.BackColor=bg;
+                        outer.ColumnCount=1;outer.RowCount=2;outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                        outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.Absolute,px(64)));
+                        Panel viewport=new Panel();viewport.Dock=DockStyle.Fill;viewport.AutoScroll=true;viewport.Margin=Padding.Empty;viewport.BackColor=bg;
+                        TableLayoutPanel layout=new TableLayoutPanel();layout.Location=Point.Empty;layout.AutoSize=false;layout.Padding=new Padding(pad,px(16),pad,px(12));
                         layout.ColumnCount=1;layout.RowCount=0;layout.GrowStyle=TableLayoutPanelGrowStyle.AddRows;layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));layout.BackColor=bg;
-                        AddPickerRow(layout,PickerLabel("BIGXPT  /  COLLABORATION KEYS",small,accent,px(22),0),px(22));
-                        AddPickerRow(layout,PickerLabel("Choose your Screen key action",headline,white,px(38),0),px(38));
-                        AddPickerRow(layout,PickerLabel("Select what a short press should do.",regular,muted,px(28),px(4)),px(32));
-                        RadioButton share=new RadioButton();share.Text="Share / stop sharing screen";share.Font=nameFont;share.ForeColor=white;share.BackColor=panel;share.Dock=DockStyle.Fill;share.Padding=new Padding(px(12),0,0,0);share.Margin=new Padding(0,0,0,0);share.Checked=!screenCameraMode;
-                        RadioButton camera=new RadioButton();camera.Text="Camera on / off";camera.Font=nameFont;camera.ForeColor=white;camera.BackColor=panel;camera.Dock=DockStyle.Fill;camera.Padding=new Padding(px(12),0,0,0);camera.Margin=new Padding(0,px(8),0,0);camera.Checked=screenCameraMode;
-                        Label shareDetail=PickerLabel("Start or stop presenting during a call (default).",small,muted,px(26),0);shareDetail.BackColor=panel;shareDetail.Padding=new Padding(px(32),0,0,0);
-                        Label cameraDetail=PickerLabel("Switch your video on or off during a call.",small,muted,px(26),0);cameraDetail.BackColor=panel;cameraDetail.Padding=new Padding(px(32),0,0,0);
+                        Label brand=PickerLabel("BIGXPT  /  COLLABORATION KEYS",small,accent,1,px(5));
+                        Label title=PickerLabel("Screen key action",headline,white,1,px(4));
+                        Label intro=PickerLabel("Choose what a short press should do during a call.",regular,muted,1,px(12));
+                        Label current=PickerLabel("CURRENT SETTING  /  "+(screenCameraMode?"Camera on / off":"Share / stop sharing"),small,accent,1,px(10));
+                        RadioButton share=new RadioButton();share.Text="Share / stop sharing screen";share.Font=nameFont;share.ForeColor=white;share.BackColor=panel;share.Dock=DockStyle.Fill;share.Padding=new Padding(px(12),px(4),px(8),0);share.Margin=Padding.Empty;share.Checked=!screenCameraMode;share.AccessibleDescription="Start or stop presenting during a call. Default action.";
+                        RadioButton camera=new RadioButton();camera.Text="Camera on / off";camera.Font=nameFont;camera.ForeColor=white;camera.BackColor=panel;camera.Dock=DockStyle.Fill;camera.Padding=new Padding(px(12),px(4),px(8),0);camera.Margin=new Padding(0,px(8),0,0);camera.Checked=screenCameraMode;camera.AccessibleDescription="Switch video on or off during a call.";
+                        Label shareDetail=PickerLabel("Start or stop presenting during a call. Default action.",small,muted,1,0);shareDetail.BackColor=panel;shareDetail.Padding=new Padding(px(33),0,px(12),px(9));
+                        Label cameraDetail=PickerLabel("Switch your video on or off during a call.",small,muted,1,0);cameraDetail.BackColor=panel;cameraDetail.Padding=new Padding(px(33),0,px(12),px(9));
+                        Label hint=PickerLabel("Hold the Screen key for 0.5 seconds to change this setting.",small,muted,1,0);hint.Margin=new Padding(0,px(13),0,0);
+                        Label[] labels={brand,title,intro,current,shareDetail,cameraDetail,hint};
+                        foreach(Label label in labels){label.AutoEllipsis=false;label.TextAlign=ContentAlignment.MiddleLeft;}
                         EventHandler update=delegate {share.BackColor=shareDetail.BackColor=share.Checked?selectedBg:panel;camera.BackColor=cameraDetail.BackColor=camera.Checked?selectedBg:panel;};
                         share.CheckedChanged+=update;camera.CheckedChanged+=update;
-                        AddPickerRow(layout,share,px(40));AddPickerRow(layout,shareDetail,px(26));AddPickerRow(layout,camera,px(48));AddPickerRow(layout,cameraDetail,px(26));update(null,EventArgs.Empty);
-                        AddPickerRow(layout,PickerLabel("Hold the Screen key for 0.5 seconds to change this.",small,muted,px(32),0),px(32));
-                        Button cancel=MakeButton("Cancel",panel,white,regular,px(40));cancel.DialogResult=DialogResult.Cancel;
-                        Button save=MakeButton("Save action",accent,bg,nameFont,px(40));
-                        TableLayoutPanel buttons=new TableLayoutPanel();buttons.Dock=DockStyle.Fill;buttons.Margin=Padding.Empty;buttons.ColumnCount=4;buttons.RowCount=1;
-                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(92)));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(8)));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(126)));buttons.RowStyles.Add(new RowStyle(SizeType.Percent,100));buttons.Controls.Add(cancel,1,0);buttons.Controls.Add(save,3,0);
-                        AddPickerRow(layout,buttons,px(40));form.Controls.Add(layout);form.AcceptButton=save;form.CancelButton=cancel;
+                        shareDetail.Cursor=Cursors.Hand;cameraDetail.Cursor=Cursors.Hand;
+                        shareDetail.Click+=delegate{share.Checked=true;share.Focus();};cameraDetail.Click+=delegate{camera.Checked=true;camera.Focus();};
+                        Control[] rows={brand,title,intro,current,share,shareDetail,camera,cameraDetail,hint};
+                        foreach(Control row in rows)AddPickerRow(layout,row,1);
+                        update(null,EventArgs.Empty);
+                        viewport.Controls.Add(layout);
+                        Button cancel=MakeButton("Cancel",panel,white,regular,px(42));cancel.DialogResult=DialogResult.Cancel;
+                        Button save=MakeButton("Save action",accent,bg,buttonFont,px(42));
+                        // Button sizes come from native preferred sizes plus comfortable padding.
+                        int cancelW=Math.Max(px(92),cancel.GetPreferredSize(Size.Empty).Width+px(20));
+                        int saveW=Math.Max(px(130),save.GetPreferredSize(Size.Empty).Width+px(20));
+                        int buttonH=Math.Max(px(42),Math.Max(cancel.GetPreferredSize(Size.Empty).Height,save.GetPreferredSize(Size.Empty).Height)+px(8));
+                        TableLayoutPanel buttons=new TableLayoutPanel();buttons.Dock=DockStyle.Fill;buttons.Margin=Padding.Empty;buttons.Padding=new Padding(pad,px(9),pad,px(13));buttons.BackColor=bg;buttons.ColumnCount=4;buttons.RowCount=1;
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,cancelW));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(8)));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,saveW));buttons.RowStyles.Add(new RowStyle(SizeType.Percent,100));buttons.Controls.Add(cancel,1,0);buttons.Controls.Add(save,3,0);
+                        outer.RowStyles[1].Height=buttonH+buttons.Padding.Vertical;
+                        form.MinimumSize=new Size(Math.Min(form.Width,Math.Max(form.MinimumSize.Width,cancelW+saveW+px(8)+buttons.Padding.Horizontal+frameW)),form.MinimumSize.Height);
+                        outer.Controls.Add(viewport,0,0);outer.Controls.Add(buttons,0,1);form.Controls.Add(outer);
+                        form.AcceptButton=save;form.CancelButton=cancel;share.TabIndex=0;camera.TabIndex=1;cancel.TabIndex=2;save.TabIndex=3;
+                        // Reflow only while the settings window is open and resized. Reserve a
+                        // scrollbar gutter so its appearance cannot repeatedly change wrap widths.
+                        bool arranging=false;
+                        Action arrange=delegate {
+                            if(arranging || viewport.ClientSize.Width<=0)return;
+                            arranging=true;layout.SuspendLayout();
+                            try {
+                                // ClientSize can already exclude a visible scrollbar; reconstruct
+                                // the same available width in both states.
+                                int gutter=SystemInformation.VerticalScrollBarWidth;
+                                int width=Math.Max(1,viewport.ClientSize.Width-(viewport.VerticalScroll.Visible?0:gutter));
+                                int contentWidth=Math.Max(1,width-layout.Padding.Horizontal);
+                                int total=layout.Padding.Vertical;
+                                using(Graphics g=form.CreateGraphics()) {
+                                    for(int i=0;i<rows.Length;i++) {
+                                        Control row=rows[i];bool radio=row is RadioButton;
+                                        int textWidth=Math.Max(1,contentWidth-row.Padding.Horizontal-row.Margin.Horizontal-(radio?px(26):0));
+                                        Size measured=TextRenderer.MeasureText(g,row.Text,row.Font,new Size(textWidth,100000),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.TextBoxControl);
+                                        int h=Math.Max(measured.Height,radio?px(30):px(18))+row.Padding.Vertical+row.Margin.Vertical+px(radio?8:4);
+                                        layout.RowStyles[i].Height=h;total+=h;
+                                    }
+                                }
+                                layout.Size=new Size(width,total);viewport.AutoScrollMinSize=new Size(0,total);
+                            } finally {layout.ResumeLayout(true);arranging=false;}
+                        };
+                        viewport.SizeChanged+=delegate{arrange();};
                         save.Click+=delegate {try {Directory.CreateDirectory(Path.GetDirectoryName(ScreenConfigPath));File.WriteAllText(ScreenConfigPath,camera.Checked?"camera":"share");screenCameraMode=camera.Checked;last="Screen key set to "+(screenCameraMode?"camera on / off":"share / stop sharing");form.DialogResult=DialogResult.OK;form.Close();}catch(Exception e){MessageBox.Show(form,e.Message,"Unable to save");}};
                         form.TopMost=true;form.ActiveControl=screenCameraMode?camera:share;
-                        form.Shown+=delegate {form.BringToFront();form.Activate();SetForegroundWindow(form.Handle);form.BeginInvoke((MethodInvoker)delegate {if(!form.IsDisposed){form.TopMost=false;form.Activate();SetForegroundWindow(form.Handle);}});};
+                        form.Shown+=delegate {arrange();form.BringToFront();form.Activate();SetForegroundWindow(form.Handle);form.BeginInvoke((MethodInvoker)delegate {if(!form.IsDisposed){form.TopMost=false;form.Activate();SetForegroundWindow(form.Handle);}});};
                         if(form.ShowDialog()==DialogResult.OK) Notify("Screen key",last);
                     }
                 }
