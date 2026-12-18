@@ -8,7 +8,7 @@
 
 CollabKeys is a lightweight Windows utility that makes compatible dedicated keyboard collaboration keys useful across calling and productivity applications. It runs in the notification area, uses Windows hotkey messages, and performs application automation only on demand.
 
-**Current source:** v0.7.11 (C#; installer startup preference update). This update is unsigned and has not yet been compiled or regression-tested on Windows. The original C# snapshots remain in the Git history.
+**Current source:** v0.7.12 (C#; settings UI and foreground restoration update). This update is unsigned and has not yet been compiled or regression-tested on Windows. The original C# snapshots remain in the Git history.
 
 ## Features
 
@@ -19,7 +19,7 @@ CollabKeys is a lightweight Windows utility that makes compatible dedicated keyb
 | Call (`Alt+F15`) | Launch/activate selected app, or answer a supported WhatsApp call | Choose calling application |
 | End (`Ctrl+Alt+F14`) | End or decline a supported WhatsApp call | — |
 
-- Dark, searchable calling application picker and resizable Screen key settings.
+- Dark, searchable calling application picker and resizable, maximisable settings windows with measured text layouts. Hold the corresponding key again to restore and activate an open settings window without losing unsaved choices. Only one settings dialog is open at a time. Windows may restrict foreground activation.
 - Experimental native WhatsApp and selected Chrome WhatsApp Web call controls through Windows UI Automation. Other discovered calling apps are launch-only.
 - Saved calling application and Screen key preferences, configurable per-user startup and on-demand diagnostics.
 - Event-driven hotkeys; no idle WhatsApp scanning, telemetry or account credentials. Long-press polling runs only during key holds. No additional browser extension.
@@ -46,7 +46,7 @@ Install Inno Setup 6 or 7 for `-Installer`. Omit `-Installer` to compile the sta
 
 Outputs:
 - `dist\CollabKeys.exe`
-- `dist\CollabKeys-Setup-0.7.11.exe`
+- `dist\CollabKeys-Setup-0.7.12.exe`
 
 The installer is per-user and unsigned; no administrator privileges are intended for normal use. A Windows security warning may appear. Only run builds you trust.
 

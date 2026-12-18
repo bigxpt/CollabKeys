@@ -2,7 +2,7 @@
 [Setup]
 AppId=BigXPT.CollaborationKeys
 AppName=CollabKeys
-AppVersion=0.7.11
+AppVersion=0.7.12
 AppPublisher=BigXPT
 DefaultDirName={localappdata}\Programs\BigXPT Collaboration Keys
 DefaultGroupName=CollabKeys
@@ -11,7 +11,7 @@ PrivilegesRequired=lowest
 AppMutex=Local\BigXPT.CollaborationKeys
 MinVersion=10.0
 OutputDir=dist
-OutputBaseFilename=CollabKeys-Setup-0.7.11
+OutputBaseFilename=CollabKeys-Setup-0.7.12
 SetupIconFile=CollabKeys.ico
 UninstallDisplayIcon={app}\CollabKeys.exe
 WizardStyle=modern
@@ -20,7 +20,7 @@ SolidCompression=yes
 Uninstallable=yes
 CloseApplications=no
 RestartApplications=no
-VersionInfoVersion=0.7.11.0
+VersionInfoVersion=0.7.12.0
 VersionInfoCompany=BigXPT
 VersionInfoDescription=CollabKeys Setup
 

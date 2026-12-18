@@ -1,6 +1,6 @@
-# Windows release checklist — v0.7.11
+# Windows release checklist — v0.7.12
 
-All boxes below require confirmation on Windows; the installer startup update was statically reviewed only.
+All boxes below require confirmation on Windows; the settings update was statically reviewed only.
 
 - [ ] Build standalone executable and Inno Setup installer without errors.
 - [ ] Check product name, publisher, version, icon, tray menu, both settings dialogs and notification titles.
@@ -20,3 +20,6 @@ All boxes below require confirmation on Windows; the installer startup update wa
 - [ ] Measure idle CPU and memory. Record results rather than making unverified efficiency claims.
 - [ ] Review ownership, name availability, licence, privacy disclosure and distribution rights.
 - [ ] Review Git history for secrets; publish C# only. Build release installer, record SHA-256, and mark unsigned/test status if applicable.
+
+- [ ] At 100%, 125%, 150%, 175% and 200% scaling, verify complete headings, search input, list labels, default badge and button text; resize/maximise and test small work areas.
+- [ ] For each dialog, change a selection without saving, switch to another app, hold the corresponding key again; verify the same dialog returns with the selection intact. Repeat while minimised, and verify short presses while settings are open do not trigger call actions. Test repeated holds, Browse modal, Cancel and reopening.

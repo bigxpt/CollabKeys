@@ -15,8 +15,8 @@ using System.Text;
 [assembly: AssemblyProduct("CollabKeys")]
 [assembly: AssemblyCompany("BigXPT")]
 [assembly: AssemblyDescription("Configurable collaboration keys for compatible Windows keyboards")]
-[assembly: AssemblyVersion("0.7.11.0")]
-[assembly: AssemblyFileVersion("0.7.11.0")]
+[assembly: AssemblyVersion("0.7.12.0")]
+[assembly: AssemblyFileVersion("0.7.12.0")]
 
 namespace CollabKeys {
     internal static class Program {
@@ -94,6 +94,19 @@ namespace CollabKeys {
         private string last = "No physical key pressed yet.";
         private bool cleaned;
         private bool choosing;
+        private Form settingsForm;
+        private int settingsKey; // 2 = Screen, 3 = Call; only one modal settings window at a time.
+        private void RestoreSettings(int key) {
+            Form form=settingsForm;
+            if(settingsKey!=key || form==null || form.IsDisposed || !form.Visible) return;
+            if(form.WindowState==FormWindowState.Minimized) form.WindowState=FormWindowState.Normal;
+            bool wasTopMost=form.TopMost;
+            try {
+                form.TopMost=true; form.BringToFront(); form.Activate();
+                IntPtr popup=GetLastActivePopup(form.Handle);
+                SetForegroundWindow(popup!=IntPtr.Zero && IsWindowVisible(popup)?popup:form.Handle);
+            } finally {form.TopMost=wasTopMost;}
+        }
         private readonly System.Windows.Forms.Timer holdTimer = new System.Windows.Forms.Timer();
         private readonly Stopwatch holdClock = new Stopwatch();
         private readonly System.Windows.Forms.Timer screenHoldTimer = new System.Windows.Forms.Timer();
@@ -135,9 +148,9 @@ namespace CollabKeys {
             tray = new NotifyIcon();
             brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
             tray.Icon = brandIcon;
-            tray.Text = "CollabKeys v0.7.11";
+            tray.Text = "CollabKeys v0.7.12";
             menu = new ContextMenuStrip();
-            menu.Items.Add("CollabKeys v0.7.11").Enabled = false;
+            menu.Items.Add("CollabKeys v0.7.12").Enabled = false;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Status / key counts", null, delegate { ShowStatus(); });
             menu.Items.Add("Change calling application", null, delegate { ChooseApp(); });
@@ -181,7 +194,7 @@ namespace CollabKeys {
             tray.ShowBalloonTip(3000, "CollabKeys - " + title, text, ToolTipIcon.Info);
         }
         private void ShowStatus() {
-            string text = "CollabKeys v0.7.11\n\n";
+            string text = "CollabKeys v0.7.12\n\n";
             for (int i=0; i<4; i++) text += hotkeys.Status[i] + " | presses: " + counts[i] + "\n";
             text += "\nLast action: " + last + "\n\nCalling application: " + (selected == null ? "Not assigned" : selected.Name+" ("+selected.Source+")") + "\nScreen key mode: " + (screenCameraMode ? "Camera on / off" : "Share / stop sharing") + "\nLast call-key hold: " + lastHoldMs + " ms (approximate).\nLast screen-key hold: " + lastScreenHoldMs + " ms (approximate).\nWhatsApp controls are experimental. F12 is untouched. Startup entry: " + (StartupEnabled() ? "Enabled" : "Disabled") + ". Long press requires a sustained F15 signal for at least " + HoldMs + " ms; Screen settings hold requires a sustained F22 signal.";
             // On-demand diagnostic snapshot, not a background performance monitor.
@@ -225,11 +238,11 @@ namespace CollabKeys {
             last = "Calling application set to " + choice.Name;
         }
         private void BeginCallPress() {
-            if (choosing || holdTimer.Enabled) return;
+            if (holdTimer.Enabled || (choosing && settingsKey!=3)) return;
             holdClock.Restart();
             if ((GetAsyncKeyState(0x7E) & 0x8000) == 0) {
                 // Some firmware sends a complete shortcut pulse before WM_HOTKEY is handled.
-                lastHoldMs = 0; holdClock.Stop(); ShortCallPress(); return;
+                lastHoldMs = 0; holdClock.Stop(); if(!choosing) ShortCallPress(); return;
             }
             holdTimer.Start();
         }
@@ -238,14 +251,14 @@ namespace CollabKeys {
             long elapsed = holdClock.ElapsedMilliseconds;
             if (!down || elapsed >= HoldMs) {
                 holdTimer.Stop(); holdClock.Stop(); lastHoldMs = elapsed;
-                if (down && elapsed >= HoldMs) ChooseApp(); else ShortCallPress();
+                if (down && elapsed >= HoldMs) ChooseApp(); else if(!choosing) ShortCallPress();
             }
         }
         private void BeginScreenPress() {
-            if (choosing || screenHoldTimer.Enabled) return;
+            if (screenHoldTimer.Enabled || (choosing && settingsKey!=2)) return;
             screenHoldClock.Restart();
             if ((GetAsyncKeyState(0x85) & 0x8000) == 0) {
-                lastScreenHoldMs=0; screenHoldClock.Stop(); ScreenAction(); return;
+                lastScreenHoldMs=0; screenHoldClock.Stop(); if(!choosing) ScreenAction(); return;
             }
             screenHoldTimer.Start();
         }
@@ -254,7 +267,7 @@ namespace CollabKeys {
             long elapsed=screenHoldClock.ElapsedMilliseconds;
             if (!down || elapsed>=HoldMs) {
                 screenHoldTimer.Stop(); screenHoldClock.Stop(); lastScreenHoldMs=elapsed;
-                if(down && elapsed>=HoldMs) ChooseScreenMode(); else ScreenAction();
+                if(down && elapsed>=HoldMs) ChooseScreenMode(); else if(!choosing) ScreenAction();
             }
         }
         private void ScreenAction() {
@@ -299,6 +312,7 @@ namespace CollabKeys {
         [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr window);
         [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
         private static string WindowTitle(IntPtr h) { StringBuilder b=new StringBuilder(512); GetWindowText(h,b,b.Capacity); return b.ToString(); }
@@ -984,13 +998,21 @@ namespace CollabKeys {
             int row=layout.RowCount++; layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
             layout.Controls.Add(control,0,row);
         }
+        private static int TextHeight(Control control, int width, int extra) {
+            Size size=TextRenderer.MeasureText(control.Text,control.Font,new Size(Math.Max(1,width-control.Padding.Horizontal),100000),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.TextBoxControl);
+            return size.Height+control.Padding.Vertical+control.Margin.Vertical+extra;
+        }
+        private static int ButtonWidth(Button button,int padding) {
+            return Math.Max(button.GetPreferredSize(Size.Empty).Width,TextRenderer.MeasureText(button.Text,button.Font).Width)+padding;
+        }
         private void ChooseScreenMode() {
-            if(choosing) return;
-            choosing=true;
+            if(choosing) {RestoreSettings(2); return;}
+            choosing=true; settingsKey=2;
             try {
                 Color bg=RGB(15,19,28), panel=RGB(24,31,44), muted=RGB(159,174,194), white=RGB(239,245,255), accent=RGB(99,163,255), selectedBg=RGB(30,52,82);
                 Rectangle work=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
                 using(Form form=new Form()) {
+                    settingsForm=form;
                     form.Text="CollabKeys | Screen key"; form.StartPosition=FormStartPosition.Manual;
                     form.FormBorderStyle=FormBorderStyle.Sizable; form.MaximizeBox=true; form.MinimizeBox=true;
                     form.SizeGripStyle=SizeGripStyle.Show;
@@ -1000,14 +1022,14 @@ namespace CollabKeys {
                     float scale=Math.Max(1f,dpi/96f);
                     Func<int,int> px=delegate(int v){return Math.Max(1,(int)Math.Round(v*scale));};
                     // Use measured point-font text, rather than guessing a fixed row height.
-                    using(Font headline=new Font("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Point))
+                    using(Font headline=new Font("Segoe UI",19,FontStyle.Bold,GraphicsUnit.Point))
                     using(Font regular=new Font("Segoe UI",10,FontStyle.Regular,GraphicsUnit.Point))
-                    using(Font small=new Font("Segoe UI",9,FontStyle.Regular,GraphicsUnit.Point))
+                    using(Font small=new Font("Segoe UI",10,FontStyle.Regular,GraphicsUnit.Point))
                     using(Font nameFont=new Font("Segoe UI",11,FontStyle.Bold,GraphicsUnit.Point))
                     using(Font buttonFont=new Font("Segoe UI",10,FontStyle.Bold,GraphicsUnit.Point)) {
                         form.Font=regular;
-                        int clientW=Math.Min(px(560),Math.Max(1,work.Width-px(24)));
-                        int clientH=Math.Min(px(440),Math.Max(1,work.Height-px(52)));
+                        int clientW=Math.Min(px(570),Math.Max(1,work.Width-px(24)));
+                        int clientH=Math.Min(px(465),Math.Max(1,work.Height-px(52)));
                         form.ClientSize=new Size(clientW,clientH);
                         int frameW=form.Width-clientW,frameH=form.Height-clientH;
                         form.MinimumSize=new Size(Math.Min(form.Width,px(410)+frameW),Math.Min(form.Height,px(300)+frameH));
@@ -1041,8 +1063,8 @@ namespace CollabKeys {
                         Button cancel=MakeButton("Cancel",panel,white,regular,px(42));cancel.DialogResult=DialogResult.Cancel;
                         Button save=MakeButton("Save action",accent,bg,buttonFont,px(42));
                         // Button sizes come from native preferred sizes plus comfortable padding.
-                        int cancelW=Math.Max(px(92),cancel.GetPreferredSize(Size.Empty).Width+px(20));
-                        int saveW=Math.Max(px(130),save.GetPreferredSize(Size.Empty).Width+px(20));
+                        int cancelW=Math.Max(px(96),ButtonWidth(cancel,px(24)));
+                        int saveW=Math.Max(px(140),ButtonWidth(save,px(24)));
                         int buttonH=Math.Max(px(42),Math.Max(cancel.GetPreferredSize(Size.Empty).Height,save.GetPreferredSize(Size.Empty).Height)+px(8));
                         TableLayoutPanel buttons=new TableLayoutPanel();buttons.Dock=DockStyle.Fill;buttons.Margin=Padding.Empty;buttons.Padding=new Padding(pad,px(9),pad,px(13));buttons.BackColor=bg;buttons.ColumnCount=4;buttons.RowCount=1;
                         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,cancelW));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(8)));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,saveW));buttons.RowStyles.Add(new RowStyle(SizeType.Percent,100));buttons.Controls.Add(cancel,1,0);buttons.Controls.Add(save,3,0);
@@ -1083,11 +1105,11 @@ namespace CollabKeys {
                     }
                 }
             } catch(Exception e) {Notify("Screen settings",e.Message);}
-            finally {choosing=false;}
+            finally {screenHoldTimer.Stop();screenHoldClock.Stop();settingsForm=null;settingsKey=0;choosing=false;}
         }
         private void ChooseApp() {
-            if (choosing) return;
-            choosing=true;
+            if (choosing) {RestoreSettings(3); return;}
+            choosing=true; settingsKey=3;
             Dictionary<AppChoice,Bitmap> artwork=new Dictionary<AppChoice,Bitmap>();
             try {
                 List<AppChoice> apps=new List<AppChoice>();
@@ -1095,25 +1117,25 @@ namespace CollabKeys {
                 Color bg=RGB(15,19,28), panel=RGB(24,31,44), muted=RGB(159,174,194), white=RGB(239,245,255), accent=RGB(99,163,255), selectedBg=RGB(30,52,82);
                 Rectangle work=Screen.FromHandle(GetForegroundWindow()).WorkingArea;
                 using(Form form=new Form()) {
+                    settingsForm=form;
                     form.Text="CollabKeys | Calling app"; form.StartPosition=FormStartPosition.Manual;
-                    form.FormBorderStyle=FormBorderStyle.Sizable; form.MaximizeBox=false; form.MinimizeBox=false;
+                    form.FormBorderStyle=FormBorderStyle.Sizable; form.MaximizeBox=true; form.MinimizeBox=true; form.SizeGripStyle=SizeGripStyle.Show;
                     form.Icon=brandIcon; form.AutoScaleMode=AutoScaleMode.None;
                     form.BackColor=bg; form.ForeColor=white;
                     // Scale fonts and geometry together once, rather than mixing fixed pixel bounds
                     // with WinForms DPI autoscaling. Fit the initial window to the active monitor.
                     form.Location=work.Location;
                     float dpi; using(Graphics g=form.CreateGraphics()) dpi=g.DpiX;
-                    float scale=Math.Min(Math.Max(1f,dpi/96f),Math.Min((work.Width-24f)/540f,(work.Height-50f)/570f));
-                    scale=Math.Max(0.5f,scale);
+                    float scale=Math.Max(1f,dpi/96f);
                     Func<int,int> px=delegate(int v){return Math.Max(1,(int)Math.Round(v*scale));};
-                    using(Font headline=new Font("Segoe UI",px(25),FontStyle.Bold,GraphicsUnit.Pixel))
-                    using(Font regular=new Font("Segoe UI",px(14),FontStyle.Regular,GraphicsUnit.Pixel))
-                    using(Font small=new Font("Segoe UI",px(12),FontStyle.Regular,GraphicsUnit.Pixel))
-                    using(Font nameFont=new Font("Segoe UI",px(16),FontStyle.Bold,GraphicsUnit.Pixel))
-                    using(Font buttonFont=new Font("Segoe UI",px(14),FontStyle.Bold,GraphicsUnit.Pixel)) {
+                    using(Font headline=new Font("Segoe UI",19,FontStyle.Bold,GraphicsUnit.Point))
+                    using(Font regular=new Font("Segoe UI",10,FontStyle.Regular,GraphicsUnit.Point))
+                    using(Font small=new Font("Segoe UI",9,FontStyle.Regular,GraphicsUnit.Point))
+                    using(Font nameFont=new Font("Segoe UI",11,FontStyle.Bold,GraphicsUnit.Point))
+                    using(Font buttonFont=new Font("Segoe UI",10,FontStyle.Bold,GraphicsUnit.Point)) {
                         form.Font=regular;
-                        int clientW=Math.Min(px(520),Math.Max(1,work.Width-24));
-                        int clientH=Math.Min(px(530),Math.Max(1,work.Height-50));
+                        int clientW=Math.Min(px(590),Math.Max(1,work.Width-px(24)));
+                        int clientH=Math.Min(px(650),Math.Max(1,work.Height-px(52)));
                         form.ClientSize=new Size(clientW,clientH);
                         int frameW=form.Width-clientW, frameH=form.Height-clientH;
                         form.MinimumSize=new Size(Math.Min(form.Width,px(440)+frameW),Math.Min(form.Height,px(450)+frameH));
@@ -1134,7 +1156,7 @@ namespace CollabKeys {
                         searchFrame.Dock=DockStyle.Fill; searchFrame.Margin=new Padding(0,0,0,px(8)); searchFrame.Controls.Add(search);
                         Panel results=new Panel(); results.Dock=DockStyle.Fill; results.Margin=Padding.Empty;
                         ListBox list=new ListBox(); list.Font=regular; list.BackColor=bg; list.ForeColor=white;
-                        list.BorderStyle=BorderStyle.None; list.DrawMode=DrawMode.OwnerDrawFixed; list.ItemHeight=px(60);
+                        list.BorderStyle=BorderStyle.None; list.DrawMode=DrawMode.OwnerDrawFixed; list.ItemHeight=Math.Max(px(64),TextRenderer.MeasureText("Ag",nameFont).Height+TextRenderer.MeasureText("Ag",small).Height+px(22));
                         list.IntegralHeight=false; list.Dock=DockStyle.Fill; list.Margin=Padding.Empty; list.AccessibleName="Installed calling applications";
                         Label empty=PickerLabel("Finding installed apps...",regular,muted,px(50),0);
                         empty.Dock=DockStyle.Fill; empty.TextAlign=ContentAlignment.MiddleCenter; empty.Visible=false;
@@ -1145,12 +1167,13 @@ namespace CollabKeys {
                         Button save=MakeButton("Set default",accent,bg,buttonFont,px(40));
                         TableLayoutPanel buttons=new TableLayoutPanel(); buttons.Dock=DockStyle.Fill; buttons.Margin=Padding.Empty;
                         buttons.ColumnCount=6; buttons.RowCount=1;
-                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(100)));
+                        int browseW=Math.Max(px(112),ButtonWidth(browse,px(24))), cancelW=Math.Max(px(96),ButtonWidth(cancel,px(24))), saveW=Math.Max(px(142),ButtonWidth(save,px(24)));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,browseW));
                         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
                         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(8)));
-                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(88)));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,cancelW));
                         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(8)));
-                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,px(126)));
+                        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,saveW));
                         buttons.RowStyles.Add(new RowStyle(SizeType.Percent,100));
                         buttons.Controls.Add(browse,0,0); buttons.Controls.Add(cancel,3,0); buttons.Controls.Add(save,5,0);
                         layout.SuspendLayout();
@@ -1158,8 +1181,36 @@ namespace CollabKeys {
                         AddPickerRow(layout,sub,px(32)); AddPickerRow(layout,current,px(38));
                         AddPickerRow(layout,searchLabel,px(22)); AddPickerRow(layout,searchFrame,px(42));
                         int resultsRow=layout.RowCount++; layout.RowStyles.Add(new RowStyle(SizeType.Percent,100)); layout.Controls.Add(results,0,resultsRow);
-                        AddPickerRow(layout,footer,px(30)); AddPickerRow(layout,buttons,px(40));
-                        form.Controls.Add(layout); layout.ResumeLayout(true);
+                        AddPickerRow(layout,footer,px(30)); AddPickerRow(layout,buttons,px(48));
+                        int buttonHeight=Math.Max(px(46),Math.Max(browse.GetPreferredSize(Size.Empty).Height,Math.Max(cancel.GetPreferredSize(Size.Empty).Height,save.GetPreferredSize(Size.Empty).Height))+px(10));
+                        form.MinimumSize=new Size(Math.Min(form.Width,Math.Max(form.MinimumSize.Width,browseW+cancelW+saveW+px(32)+layout.Padding.Horizontal+frameW)),form.MinimumSize.Height);
+                        Label[] measuredLabels={brand,title,sub,current,searchLabel};
+                        foreach(Label label in measuredLabels) label.AutoEllipsis=false;
+                        bool arranging=false;
+                        Action arrange=delegate {
+                            if(arranging || form.IsDisposed)return;
+                            arranging=true;layout.SuspendLayout();
+                            try {
+                                int width=Math.Max(1,form.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-layout.Padding.Horizontal);
+                                int fixedHeight=layout.Padding.Vertical;
+                                for(int i=0;i<measuredLabels.Length;i++) {
+                                    int h=TextHeight(measuredLabels[i],width,px(i==1?12:8));
+                                    layout.RowStyles[i].Height=h;fixedHeight+=h;
+                                }
+                                int searchHeight=search.PreferredHeight+searchFrame.Padding.Vertical+searchFrame.Margin.Vertical+px(10);
+                                int footerHeight=TextHeight(footer,width,px(12));
+                                layout.RowStyles[5].Height=searchHeight;
+                                layout.RowStyles[7].Height=footerHeight;
+                                layout.RowStyles[8].Height=buttonHeight;
+                                fixedHeight+=searchHeight+footerHeight+buttonHeight;
+                                layout.Size=new Size(Math.Max(1,form.ClientSize.Width-SystemInformation.VerticalScrollBarWidth),Math.Max(form.ClientSize.Height,fixedHeight+list.ItemHeight*2));
+                                form.MinimumSize=new Size(form.MinimumSize.Width,Math.Min(work.Height,Math.Max(px(350)+frameH,fixedHeight+list.ItemHeight+frameH)));
+                            } finally {layout.ResumeLayout(true);arranging=false;}
+                        };
+                        form.ClientSizeChanged+=delegate{if(form.WindowState!=FormWindowState.Minimized)arrange();};
+                        Panel pickerViewport=new Panel();pickerViewport.Dock=DockStyle.Fill;pickerViewport.AutoScroll=true;
+                        layout.Dock=DockStyle.None;layout.Location=Point.Empty;pickerViewport.Controls.Add(layout);form.Controls.Add(pickerViewport);
+                        layout.ResumeLayout(true); arrange();
                         search.TabIndex=0; list.TabIndex=1; browse.TabIndex=2; cancel.TabIndex=3; save.TabIndex=4;
                         form.AcceptButton=save; form.CancelButton=cancel;
                         list.Resize+=delegate{list.Invalidate();};
@@ -1189,12 +1240,16 @@ namespace CollabKeys {
                             e.Graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                             int iconSize=px(34); e.Graphics.DrawImage(image,new Rectangle(card.X+px(10),card.Y+(card.Height-iconSize)/2,iconSize,iconSize));
                             string badge=isDefault?"DEFAULT":(active?"Selected":"");
-                            int reserve=badge.Length==0?px(10):px(84); int textX=card.X+px(56);
+                            int badgeWidth=badge.Length==0?0:TextRenderer.MeasureText(e.Graphics,badge,small).Width+px(12);
+                            int reserve=badgeWidth+px(12); int textX=card.X+px(56);
                             int textWidth=Math.Max(1,card.Right-textX-reserve);
                             TextFormatFlags flags=TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix;
-                            TextRenderer.DrawText(e.Graphics,a.Name,nameFont,new Rectangle(textX,card.Y+px(5),textWidth,px(24)),white,flags);
-                            TextRenderer.DrawText(e.Graphics,a.Source,small,new Rectangle(textX,card.Y+px(29),textWidth,px(19)),muted,flags);
-                            if(badge.Length>0)TextRenderer.DrawText(e.Graphics,badge,small,new Rectangle(card.Right-px(82),card.Y,px(74),card.Height),accent,flags|TextFormatFlags.Right);
+                            int nameH=TextRenderer.MeasureText(e.Graphics,"Ag",nameFont).Height;
+                            int sourceH=TextRenderer.MeasureText(e.Graphics,"Ag",small).Height;
+                            int textY=card.Y+Math.Max(0,(card.Height-nameH-sourceH-px(2))/2);
+                            TextRenderer.DrawText(e.Graphics,a.Name,nameFont,new Rectangle(textX,textY,textWidth,nameH),white,flags);
+                            TextRenderer.DrawText(e.Graphics,a.Source,small,new Rectangle(textX,textY+nameH+px(2),textWidth,sourceH),muted,flags);
+                            if(badge.Length>0)TextRenderer.DrawText(e.Graphics,badge,small,new Rectangle(card.Right-badgeWidth-px(8),card.Y,badgeWidth,card.Height),accent,flags|TextFormatFlags.Right);
                             if((e.State&DrawItemState.Focus)!=0 && list.Focused)e.DrawFocusRectangle();
                         };
                         search.TextChanged+=delegate{refresh();}; list.SelectedIndexChanged+=delegate{save.Enabled=list.SelectedItem!=null;};
@@ -1227,7 +1282,7 @@ namespace CollabKeys {
                     }
                 }
             } catch(Exception e){Notify("Selection failed",e.Message);}
-            finally {foreach(Bitmap b in artwork.Values)b.Dispose();choosing=false;}
+            finally {foreach(Bitmap b in artwork.Values)b.Dispose();holdTimer.Stop();holdClock.Stop();settingsForm=null;settingsKey=0;choosing=false;}
         }
         private static void Launch(string target) {
             ProcessStartInfo info = new ProcessStartInfo(target);
